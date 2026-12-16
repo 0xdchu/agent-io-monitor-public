@@ -1,0 +1,1 @@
+{"commands": ["python3 -m unittest discover -s tests -q", "python3 -m compileall -q agent_io_monitor tests"], "timeout_minutes": 10}

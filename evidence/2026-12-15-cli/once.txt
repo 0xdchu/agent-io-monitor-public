@@ -1,0 +1,14 @@
+$ python3 -m agent_io_monitor once --seconds 10   # per-thread counting, after review round 3
+# working folders masked and one row removed for publication (2026-12-16); numbers unchanged
+agent               pid       self   children       MB/h  cwd
+claude           141397       0 MB       0 MB         16  ~/work/repo-a
+hermes           798343       0 MB       0 MB          4  ~/.hermes
+hermes          3252376       0 MB       0 MB          0  ~/hermes-agent
+hermes          3318983       0 MB       0 MB          0  ~/.hermes-b
+hermes          3252372       0 MB       0 MB          0  ~/hermes-agent
+codex           1260666       0 MB       0 MB          0  ~
+codex           3830175       0 MB       0 MB          0  ~
+hermes          3319122       0 MB       0 MB          0  ~/.hermes-c
+
+10s: agents 0 MB, whole disk 6 MB
+exit=0

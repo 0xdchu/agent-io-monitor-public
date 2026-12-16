@@ -1,0 +1,14 @@
+[Unit]
+Description=agent-io-monitor: alert when an AI coding agent writes too much to disk
+
+[Service]
+Type=simple
+WorkingDirectory=%h/work/0xdonniechu/agent-io-monitor
+ExecStart=/usr/bin/python3 -B -m agent_io_monitor run
+Restart=always
+RestartSec=30
+Nice=10
+MemoryMax=100M
+
+[Install]
+WantedBy=default.target

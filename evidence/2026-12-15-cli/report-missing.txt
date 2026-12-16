@@ -1,0 +1,7 @@
+$ python3 -m agent_io_monitor report 1999-01-01
+no data for 1999-01-01
+exit=1
+$ python3 -m agent_io_monitor report bad
+usage: python3 -m agent_io_monitor [-h] {run,once,report,test-alert} ...
+python3 -m agent_io_monitor: error: day must be YYYY-MM-DD, got 'bad'
+exit=2

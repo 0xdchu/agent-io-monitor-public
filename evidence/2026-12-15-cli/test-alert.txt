@@ -1,0 +1,4 @@
+$ python3 -m agent_io_monitor test-alert   # run at 20:30:47, output copied from the session; alerts.jsonl line below is the log record
+sent
+exit=0
+{"t": 1797341447, "rule": "test", "agent": null, "pid": null, "rate_gbh": 0, "bytes": 0, "sent": true, "error": null}
