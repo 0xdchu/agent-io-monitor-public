@@ -94,7 +94,7 @@ This machine already sends through the CoS bot (`~/.local/bin/cos-tg-send`). Fol
    ```
 6. **Send a test message** from the repo folder. It prints `sent` and the message arrives:
    ```bash
-   cd ~/work/0xdonniechu/agent-io-monitor
+   cd <your checkout of agent-io-monitor>
    AIM_SEND="$HOME/.local/bin/aim-tg-send" python3 -m agent_io_monitor test-alert
    ```
 7. **Point the service at the sender.** Run `systemctl --user edit agent-io-monitor` and add the lines below; the override survives `./install.sh`, which only replaces the main unit file. Then `systemctl --user restart agent-io-monitor`, and check with `systemctl --user show agent-io-monitor -p Environment`.
@@ -116,8 +116,7 @@ Common errors (printed by `test-alert`, and kept in `alerts.jsonl` for real aler
 If the token leaks, send `/revoke` to `@BotFather` for this bot, then store the new token (step 2).
 
 ## Use
-- Install or update the service: `./install.sh` (systemd user unit `agent-io-monitor`, starts at login, restarts on failure).
-  It expects the checkout at `~/work/0xdonniechu/agent-io-monitor`; to use another folder, change `expected` in `install.sh` and `WorkingDirectory` in `systemd/agent-io-monitor.service`.
+- Install or update the service: `./install.sh` from the checkout, in any folder (systemd user unit `agent-io-monitor`, runs that checkout, starts at login, restarts on failure). It asks systemd which folder the service runs now (drop-ins included, symlinks resolved). When that is another folder, a folder that no longer exists, or systemd cannot tell (for example a unit edited without `systemctl --user daemon-reload`), it stops and says so; `./install.sh --move` points the service at this checkout instead. If a drop-in in `~/.config/systemd/user/agent-io-monitor.service.d/` still sets another folder after the install, the service is not restarted and the drop-in is named. A folder name with a control character, a backslash or a space at the end is refused (systemd would read it differently).
 - Status and log: `systemctl --user status agent-io-monitor`, `journalctl --user -u agent-io-monitor`.
 - Measure by hand: `python3 -m agent_io_monitor once --seconds 30`.
 - A day's totals: `python3 -m agent_io_monitor report [YYYY-MM-DD]` (today by default; exit 1 when there is no data).

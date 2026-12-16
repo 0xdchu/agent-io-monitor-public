@@ -1,0 +1,7 @@
+$ ./install.sh   # this machine, the checkout the service runs (paths, ids and time masked)
+● agent-io-monitor.service - agent-io-monitor: alert when an AI coding agent writes too much to disk
+     Loaded: loaded (~/.config/systemd/user/agent-io-monitor.service; enabled; preset: enabled)
+     Active: active (running) since <time>; 3ms ago
+ Invocation: <id>
+   Main PID: <pid> ((python3))
+exit=0

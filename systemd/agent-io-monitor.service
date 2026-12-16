@@ -3,7 +3,8 @@ Description=agent-io-monitor: alert when an AI coding agent writes too much to d
 
 [Service]
 Type=simple
-WorkingDirectory=%h/work/0xdonniechu/agent-io-monitor
+# install.sh writes the checkout folder here.
+WorkingDirectory=@REPO@
 ExecStart=/usr/bin/python3 -B -m agent_io_monitor run
 Restart=always
 RestartSec=30
