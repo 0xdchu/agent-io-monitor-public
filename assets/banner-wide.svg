@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 500" width="1500" height="500" role="img" aria-label="agent-io-monitor banner">
+<title>agent-io-monitor banner</title>
+<rect width="1500" height="500" fill="#14213D"/>
+<g transform="translate(90 90) scale(0.46875)">
+  <defs><clipPath id="a9"><rect width="256" height="100"/></clipPath><clipPath id="b10"><rect y="100" width="256" height="156"/></clipPath></defs>
+  <rect width="256" height="256" rx="56" fill="#14213D" stroke="#E5E5E5" stroke-width="4.3"/>
+  <g fill="#E5E5E5"><rect x="44" y="196" width="28" height="16" rx="4"/><rect x="80" y="196" width="28" height="16" rx="4"/><rect x="116" y="196" width="28" height="16" rx="4"/><rect x="152" y="196" width="28" height="16" rx="4"/></g>
+  <rect x="188" y="196" width="24" height="16" rx="4" fill="#FCA311"/>
+  <line x1="40" y1="100" x2="216" y2="100" stroke="#FCA311" stroke-width="6" stroke-linecap="round" stroke-dasharray="2 14"/>
+  <g fill="none" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <polyline clip-path="url(#b10)" stroke="#E5E5E5" points="40,160 70,160 88,138 106,156 128,52 150,156 168,132 186,160 216,160"/>
+    <polyline clip-path="url(#a9)" stroke="#FCA311" points="40,160 70,160 88,138 106,156 128,52 150,156 168,132 186,160 216,160"/>
+  </g>
+</g>
+<text x="90" y="300" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="64" font-weight="800" fill="#E5E5E5" text-anchor="start" xml:space="preserve">agent-io-monitor</text>
+<text x="90" y="352" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="28" font-weight="500" fill="#E5E5E5" text-anchor="start" xml:space="preserve">Alert early when an AI coding agent</text>
+<text x="90" y="392" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="28" font-weight="500" fill="#E5E5E5" text-anchor="start" xml:space="preserve">writes <tspan fill="#FCA311" font-weight="800">too much</tspan> to your SSD.</text>
+<defs><clipPath id="ca11"><rect x="890" y="130" width="520" height="108.19999999999999"/></clipPath><clipPath id="cb12"><rect x="890" y="238.2" width="520" height="210"/></clipPath></defs>
+<line x1="900" y1="360" x2="1400" y2="360" stroke="#E5E5E5" stroke-width="2"/>
+<rect x="1210" y="144" width="190" height="216" rx="10" fill="none" stroke="#E5E5E5" stroke-width="2" stroke-dasharray="6 8"/>
+<text x="1305" y="394" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="18" font-weight="600" fill="#E5E5E5" text-anchor="middle" xml:space="preserve">15-min average</text>
+<line x1="900" y1="238" x2="1400" y2="238" stroke="#FCA311" stroke-width="3" stroke-dasharray="3 9" stroke-linecap="round"/>
+<text x="900" y="226" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="18" font-weight="700" fill="#FCA311" text-anchor="start" xml:space="preserve">2 GB/h</text>
+<g fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><polyline clip-path="url(#cb12)" stroke="#E5E5E5" points="900,339 935,331 970,343 1005,324 1040,335 1080,310 1120,318 1160,266 1190,213 1220,226 1250,200 1280,217 1310,192 1340,209 1370,188 1400,200"/><polyline clip-path="url(#ca11)" stroke="#FCA311" points="900,339 935,331 970,343 1005,324 1040,335 1080,310 1120,318 1160,266 1190,213 1220,226 1250,200 1280,217 1310,192 1340,209 1370,188 1400,200"/></g>
+</svg>

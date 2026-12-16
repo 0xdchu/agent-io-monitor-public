@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/banner-wide.svg" alt="agent-io-monitor: alert early when an AI coding agent writes too much to your SSD" width="100%"></p>
+
 # agent-io-monitor
 
 Watches how much each AI coding agent on this Ubuntu machine writes to disk, and sends a Telegram alert early when one of them starts wearing out the SSD. Antigravity (task logs rewritten in full every second) and Codex CLI (TRACE logs in SQLite) both shipped bugs like that in 2026.
@@ -5,11 +7,16 @@ Watches how much each AI coding agent on this Ubuntu machine writes to disk, and
 Agents watched by default: `claude`, `codex`, `agy`, `antigravity`, `gemini`, `opencode`, `cursor-agent`, `hermes`.
 
 ## How it counts
+<img src="assets/feature-session.svg" alt="A session is the agent plus every process it starts, split into self and children" width="100%">
+
 - Every 60 seconds it reads the kernel's per-thread `write_bytes` counters (bytes sent to storage, `/proc/<pid>/task/<tid>/io`). Unlike the per-process counter, these never include what dead children wrote, so nothing is counted twice.
 - A **session** is one agent process plus every process it started. A process that detaches stays in its session until it exits. A background job whose shell already exited (`cmd &`) still joins when its session leader was seen in the session (and no other agent session has had processes in it, nor did when the job was first seen). An agent started by another agent (codex run from claude) is its own session.
 - Each session is split into **self** (the agent's own threads) and **children** (the tools and builds it ran). A large `children` number usually means a build or install, not a bug in the agent itself.
 
 ## Alerts (Telegram, CoS topic)
+<img src="assets/feature-alert.svg" alt="An alert when one session writes 2 GB/h or more averaged over 15 minutes" width="100%">
+<img src="assets/feature-daily.svg" alt="A daily budget of 50 GB for all agents together" width="100%">
+
 - One session writes ≥ 2 GB/h averaged over 15 minutes (it needs 15 minutes of samples first; the window is measured on the boot clock, which counts suspend but ignores clock changes, so setting the clock does not move an alert). The alert repeats at most every 6 hours while it lasts.
 - All agents together write ≥ 50 GB in one local day (once per day).
 - Sent through `~/.local/bin/cos-tg-send`; a failed send is logged and retried at the next sample.
@@ -135,6 +142,9 @@ If the token leaks, send `/revoke` to `@BotFather` for this bot, then store the 
 ## Develop
 - `python3 -m unittest discover -s tests -q`
 - `python3 -m compileall -q agent_io_monitor tests`
+
+## Brand
+Logo, banners and the pictures above are in `assets/`, in three colours: navy `#14213D`, amber `#FCA311`, mist `#E5E5E5`. `python3 assets/make_assets.py .` rewrites the SVGs; the PNGs (`logo-512.png`, `social-dark.png` and `social-light.png` at 1280×640 for the GitHub social preview, `banner-wide.png` at 1500×500) are those SVGs rendered at their own size.
 
 ## License
 Apache License 2.0, see `LICENSE`.

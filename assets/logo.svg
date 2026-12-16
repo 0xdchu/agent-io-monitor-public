@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="agent-io-monitor logo">
+  <title>agent-io-monitor</title>
+  <!-- Three colours: navy #14213D, amber #FCA311, mist #E5E5E5 -->
+  <defs>
+    <clipPath id="above"><rect x="0" y="0" width="256" height="100"/></clipPath>
+    <clipPath id="below"><rect x="0" y="100" width="256" height="156"/></clipPath>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="#14213D"/>
+  <!-- the drive: a rail of write cells along the bottom -->
+  <g fill="#E5E5E5">
+    <rect x="44" y="196" width="28" height="16" rx="4"/>
+    <rect x="80" y="196" width="28" height="16" rx="4"/>
+    <rect x="116" y="196" width="28" height="16" rx="4"/>
+    <rect x="152" y="196" width="28" height="16" rx="4"/>
+    <rect x="188" y="196" width="24" height="16" rx="4" fill="#FCA311"/>
+  </g>
+  <!-- threshold -->
+  <line x1="40" y1="100" x2="216" y2="100" stroke="#FCA311" stroke-width="6" stroke-linecap="round" stroke-dasharray="2 14"/>
+  <!-- write rate: calm, then one burst over the threshold -->
+  <g fill="none" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <polyline clip-path="url(#below)" stroke="#E5E5E5" points="40,160 70,160 88,138 106,156 128,52 150,156 168,132 186,160 216,160"/>
+    <polyline clip-path="url(#above)" stroke="#FCA311" points="40,160 70,160 88,138 106,156 128,52 150,156 168,132 186,160 216,160"/>
+  </g>
+</svg>

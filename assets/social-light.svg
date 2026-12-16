@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="agent-io-monitor: alert early when an AI coding agent writes too much to your SSD">
+<title>agent-io-monitor: alert early when an AI coding agent writes too much to your SSD</title>
+<rect width="1280" height="640" fill="#E5E5E5"/>
+<g transform="translate(80 80) scale(0.4375)">
+  <defs><clipPath id="a5"><rect width="256" height="100"/></clipPath><clipPath id="b6"><rect y="100" width="256" height="156"/></clipPath></defs>
+  <rect width="256" height="256" rx="56" fill="#14213D"/>
+  <g fill="#E5E5E5"><rect x="44" y="196" width="28" height="16" rx="4"/><rect x="80" y="196" width="28" height="16" rx="4"/><rect x="116" y="196" width="28" height="16" rx="4"/><rect x="152" y="196" width="28" height="16" rx="4"/></g>
+  <rect x="188" y="196" width="24" height="16" rx="4" fill="#FCA311"/>
+  <line x1="40" y1="100" x2="216" y2="100" stroke="#FCA311" stroke-width="6" stroke-linecap="round" stroke-dasharray="2 14"/>
+  <g fill="none" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <polyline clip-path="url(#b6)" stroke="#E5E5E5" points="40,160 70,160 88,138 106,156 128,52 150,156 168,132 186,160 216,160"/>
+    <polyline clip-path="url(#a5)" stroke="#FCA311" points="40,160 70,160 88,138 106,156 128,52 150,156 168,132 186,160 216,160"/>
+  </g>
+</g>
+<text x="80" y="285" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="66" font-weight="800" fill="#14213D" text-anchor="start" xml:space="preserve">agent-io-monitor</text>
+<text x="80" y="345" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="31" font-weight="500" fill="#14213D" text-anchor="start" xml:space="preserve">Alert early when an AI coding agent</text>
+<text x="80" y="391" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="31" font-weight="500" fill="#14213D" text-anchor="start" xml:space="preserve">writes <tspan font-weight="800" text-decoration="underline" text-decoration-color="#FCA311">too much</tspan> to your SSD.</text>
+<circle cx="87" cy="461" r="7" fill="#FCA311"/>
+<text x="108" y="468" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="22" font-weight="500" fill="#14213D" text-anchor="start" xml:space="preserve">Counts each agent session, children included</text>
+<circle cx="87" cy="503" r="7" fill="#FCA311"/>
+<text x="108" y="510" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="22" font-weight="500" fill="#14213D" text-anchor="start" xml:space="preserve">Telegram alert at 2 GB/h over 15 minutes</text>
+<circle cx="87" cy="545" r="7" fill="#FCA311"/>
+<text x="108" y="552" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="22" font-weight="500" fill="#14213D" text-anchor="start" xml:space="preserve">Read-only: /proc and /sys, stdlib Python</text>
+<rect x="700" y="72" width="500" height="496" rx="28" fill="none" stroke="#14213D" stroke-width="2"/>
+<rect x="730" y="102" width="440" height="86" rx="16" fill="#14213D"/>
+<g transform="translate(752 122)"><path d="M13.0 0 L26 23.400000000000002 L0 23.400000000000002 Z" fill="#FCA311" stroke="#FCA311" stroke-width="3" stroke-linejoin="round"/><rect x="11.25" y="7.280000000000001" width="3.5" height="8.84" rx="1.5" fill="#14213D"/><circle cx="13.0" cy="19.5" r="2.2" fill="#14213D"/></g>
+<text x="792" y="142" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="22" font-weight="700" fill="#E5E5E5" text-anchor="start" xml:space="preserve">claude is writing 3.4 GB/h</text>
+<text x="792" y="170" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="16" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">pid 41873 · ~/work/app · 5 files open for writing</text>
+<defs><clipPath id="ca7"><rect x="730" y="242" width="440" height="116.60000000000002"/></clipPath><clipPath id="cb8"><rect x="730" y="358.6" width="440" height="230"/></clipPath></defs>
+<line x1="740" y1="492" x2="1160" y2="492" stroke="#14213D" stroke-width="2"/>
+<rect x="1000" y="256" width="160" height="236" rx="10" fill="none" stroke="#14213D" stroke-width="2" stroke-dasharray="6 8"/>
+<text x="1080" y="526" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="18" font-weight="600" fill="#14213D" text-anchor="middle" xml:space="preserve">15-min average</text>
+<line x1="740" y1="359" x2="1160" y2="359" stroke="#FCA311" stroke-width="3" stroke-dasharray="3 9" stroke-linecap="round"/>
+<text x="740" y="347" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="18" font-weight="700" fill="#14213D" text-anchor="start" xml:space="preserve">2 GB/h</text>
+<g fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><polyline clip-path="url(#cb8)" stroke="#14213D" points="740,469 769,460 799,474 828,453 858,464 891,437 925,446 958,388 984,331 1009,345 1034,317 1059,336 1084,308 1110,326 1135,303 1160,317"/><polyline clip-path="url(#ca7)" stroke="#FCA311" points="740,469 769,460 799,474 828,453 858,464 891,437 925,446 958,388 984,331 1009,345 1034,317 1059,336 1084,308 1110,326 1135,303 1160,317"/></g>
+</svg>

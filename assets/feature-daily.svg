@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520" role="img" aria-label="Keeps a daily budget">
+<title>Keeps a daily budget</title>
+<rect width="1200" height="520" rx="24" fill="#14213D"/>
+<circle cx="70" cy="66" r="22" fill="#FCA311"/>
+<text x="70" y="74" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="22" font-weight="800" fill="#14213D" text-anchor="middle" xml:space="preserve">3</text>
+<text x="108" y="76" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="32" font-weight="800" fill="#E5E5E5" text-anchor="start" xml:space="preserve">Keeps a daily budget</text>
+<text x="108" y="112" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="19" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">All agents together, 50 GB in one local day; every minute logged for the report.</text>
+<text x="70" y="206" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="18" font-weight="600" fill="#E5E5E5" text-anchor="start" xml:space="preserve">all agents, one local day</text>
+<rect x="70" y="230" width="620" height="64" rx="12" fill="none" stroke="#E5E5E5" stroke-width="2"/>
+<rect x="76" y="236" width="204" height="52" rx="6" fill="#E5E5E5"/>
+<text x="178" y="326" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="17" font-weight="600" fill="#E5E5E5" text-anchor="middle" xml:space="preserve">claude</text>
+<rect x="284" y="236" width="144" height="52" rx="6" fill="#FCA311"/>
+<text x="356" y="326" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="17" font-weight="600" fill="#E5E5E5" text-anchor="middle" xml:space="preserve">codex</text>
+<rect x="432" y="236" width="105" height="52" rx="6" fill="#E5E5E5"/>
+<text x="484" y="326" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="17" font-weight="600" fill="#E5E5E5" text-anchor="middle" xml:space="preserve">hermes</text>
+<rect x="541" y="236" width="96" height="52" rx="6" fill="#FCA311"/>
+<text x="589" y="326" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="17" font-weight="600" fill="#E5E5E5" text-anchor="middle" xml:space="preserve">gemini</text>
+<line x1="623" y1="216" x2="623" y2="308" stroke="#FCA311" stroke-width="4" stroke-linecap="round"/>
+<text x="690" y="360" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="18" font-weight="700" fill="#FCA311" text-anchor="end" xml:space="preserve">50 GB: one alert that day</text>
+<rect x="760" y="150" width="380" height="276" rx="14" fill="none" stroke="#E5E5E5" stroke-width="2"/>
+<text x="780" y="190" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="16" font-weight="700" fill="#FCA311" text-anchor="start" xml:space="preserve">$ python3 -m agent_io_monitor report</text>
+<text x="780" y="225" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="16" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">2026-12-16: 1440 samples (24.0 h)</text>
+<text x="780" y="260" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="16" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">  claude        19.0 GB</text>
+<text x="780" y="295" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="16" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">  codex         13.5 GB</text>
+<text x="780" y="330" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="16" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">  hermes        10.0 GB</text>
+<text x="780" y="365" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="16" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">  gemini         9.1 GB</text>
+<text x="780" y="400" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="16" font-weight="700" fill="#E5E5E5" text-anchor="start" xml:space="preserve">  all agents    51.6 GB</text>
+<text x="760" y="468" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="17" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">A local log, kept 30 days. No command lines.</text>
+</svg>

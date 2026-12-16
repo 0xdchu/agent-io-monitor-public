@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520" role="img" aria-label="Counts the whole session">
+<title>Counts the whole session</title>
+<rect width="1200" height="520" rx="24" fill="#14213D"/>
+<circle cx="70" cy="66" r="22" fill="#FCA311"/>
+<text x="70" y="74" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="22" font-weight="800" fill="#14213D" text-anchor="middle" xml:space="preserve">1</text>
+<text x="108" y="76" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="32" font-weight="800" fill="#E5E5E5" text-anchor="start" xml:space="preserve">Counts the whole session</text>
+<text x="108" y="112" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="19" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">An agent's own writes plus every process it starts, read from per-thread kernel counters.</text>
+<rect x="70" y="170" width="240" height="54" rx="12" fill="#E5E5E5" stroke="#E5E5E5" stroke-width="2"/>
+<text x="88" y="204" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="20" font-weight="700" fill="#14213D" text-anchor="start" xml:space="preserve">claude</text>
+<rect x="242" y="190" width="50" height="14" rx="4" fill="#14213D"/>
+<path d="M190 224 V257.0 H120 V290" fill="none" stroke="#E5E5E5" stroke-width="2"/>
+<path d="M190 224 V257.0 H300 V290" fill="none" stroke="#E5E5E5" stroke-width="2"/>
+<path d="M190 224 V257.0 H480 V290" fill="none" stroke="#E5E5E5" stroke-width="2"/>
+<rect x="40" y="290" width="160" height="54" rx="12" fill="#14213D" stroke="#E5E5E5" stroke-width="2"/>
+<text x="58" y="324" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="20" font-weight="700" fill="#E5E5E5" text-anchor="start" xml:space="preserve">bash</text>
+<rect x="162" y="310" width="20" height="14" rx="4" fill="#FCA311"/>
+<rect x="220" y="290" width="160" height="54" rx="12" fill="#14213D" stroke="#E5E5E5" stroke-width="2"/>
+<text x="238" y="324" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="20" font-weight="700" fill="#E5E5E5" text-anchor="start" xml:space="preserve">node</text>
+<rect x="322" y="310" width="40" height="14" rx="4" fill="#FCA311"/>
+<rect x="400" y="290" width="160" height="54" rx="12" fill="#14213D" stroke="#E5E5E5" stroke-width="2"/>
+<text x="418" y="324" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="20" font-weight="700" fill="#E5E5E5" text-anchor="start" xml:space="preserve">cargo</text>
+<rect x="526" y="310" width="16" height="14" rx="4" fill="#FCA311"/>
+<path d="M480 344 V372.0 H480 V400" fill="none" stroke="#E5E5E5" stroke-width="2"/>
+<rect x="400" y="400" width="160" height="54" rx="12" fill="#14213D" stroke="#E5E5E5" stroke-width="2"/>
+<text x="418" y="434" font-family="'JetBrains Mono', SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="20" font-weight="700" fill="#E5E5E5" text-anchor="start" xml:space="preserve">rustc</text>
+<rect x="498" y="420" width="44" height="14" rx="4" fill="#FCA311"/>
+<text x="330" y="205" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="18" font-weight="600" fill="#E5E5E5" text-anchor="start" xml:space="preserve">the agent: self</text>
+<text x="40" y="480" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="18" font-weight="600" fill="#FCA311" text-anchor="start" xml:space="preserve">everything it starts: children (stays after setsid)</text>
+<text x="680" y="210" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="24" font-weight="800" fill="#E5E5E5" text-anchor="start" xml:space="preserve">one session</text>
+<rect x="680" y="234" width="440" height="44" rx="10" fill="none" stroke="#E5E5E5" stroke-width="2"/>
+<rect x="686" y="240" width="150" height="32" rx="6" fill="#E5E5E5"/>
+<rect x="842" y="240" width="272" height="32" rx="6" fill="#FCA311"/>
+<text x="680" y="314" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="20" font-weight="700" fill="#E5E5E5" text-anchor="start" xml:space="preserve">self 0.4 GB</text>
+<text x="1120" y="314" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="20" font-weight="700" fill="#FCA311" text-anchor="end" xml:space="preserve">children 0.7 GB</text>
+<text x="680" y="370" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="18" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">A big children share usually means a build or</text>
+<text x="680" y="396" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="18" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">an install, not a bug in the agent itself.</text>
+<text x="680" y="438" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="18" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">An agent started by another agent</text>
+<text x="680" y="464" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans', sans-serif" font-size="18" font-weight="400" fill="#E5E5E5" text-anchor="start" xml:space="preserve">is its own session.</text>
+</svg>
