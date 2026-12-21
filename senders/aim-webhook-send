@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""POST stdin to a webhook (Slack, Discord, or plain text such as ntfy). Usage: aim-webhook-send -  (exit 0 = sent).
+
+A sender for agent-io-monitor (AIM_SEND). Reads ~/.config/agent-io-monitor/webhook.env:
+  WEBHOOK_URL=https://...        (a secret: keep the file mode 600; never printed)
+  WEBHOOK_FORMAT=text|slack|discord   (text by default: the message as a text/plain body)
+"""
+import ipaddress
+import json
+import os
+import re
+import socket
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ENV = Path.home() / ".config" / "agent-io-monitor" / "webhook.env"
+FORMATS = ("text", "slack", "discord")
+DISCORD_CAP = 2000
+
+
+class Quiet:
+    """An output stream that never raises: a write to a closed or full stream is dropped, so what the sender
+    prints can never change its exit code (0 sent, 1 not sent, 2 usage)."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def write(self, text):
+        try:
+            return self.stream.write(text) if self.stream is not None else len(text)
+        except (OSError, ValueError):
+            return len(text)
+
+    def flush(self):
+        try:
+            if self.stream is not None:
+                self.stream.flush()
+        except (OSError, ValueError):
+            pass
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A 301/302 would turn the POST into a body-less GET that may answer 200: the alert would count as sent."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # urllib then raises HTTPError with the 30x code
+
+
+def is_local(host):
+    """True when `host` names this machine: localhost (never `localhost.`: glibc asks DNS for it), any 127.0.0.0/8
+    address in the full, short, hex or octal forms the C resolver reads (127.1, 0x7f.0.0.1), ::1 in any spelling, or an
+    IPv4-mapped loopback (::ffff:127.0.0.1). Anything else is remote."""
+    if not host:
+        return False
+    h = host.lower()
+    if h == "localhost":
+        return True
+    if h.endswith("."):  # "localhost." and "127.0.0.1." are names glibc asks DNS for, never this machine
+        return False
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        if not re.fullmatch(r"[0-9a-fx.]+", h):  # a name: only "localhost" is this machine
+            return False
+        try:
+            ip = ipaddress.IPv4Address(socket.inet_aton(h))  # the forms ipaddress refuses but connect() accepts
+        except OSError:
+            return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
+
+
+def opener_for(url):
+    """No redirects anywhere; no proxy for a local host (a secret local URL never goes to a proxy)."""
+    if is_local(urllib.parse.urlsplit(url).hostname):
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+    return urllib.request.build_opener(NoRedirect)  # the default ProxyHandler: the environment's proxies
+
+
+def cut(text, cap):
+    return text if len(text) <= cap else text[: cap - 1] + "…"
+
+
+def read_env(path):
+    conf = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1)
+            conf[k.strip()] = v.strip()
+    return conf
+
+
+def warn_if_open(path, stderr):
+    """One warning line when the config file has any permission bit for group or others; the send goes on."""
+    try:
+        mode = Path(path).stat().st_mode
+    except OSError:
+        return
+    if mode & 0o077:
+        # `stderr` is main's Quiet stream: this line can never stop the send
+        print(f"warning: {path} is open to group or others: chmod 600 {path}", file=stderr)
+
+
+def url_allowed(url):
+    """https to any host; plain http only to this machine (a webhook URL is a secret)."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        return False
+    if not host:
+        return False
+    return parts.scheme == "https" or (parts.scheme == "http" and is_local(host))
+
+
+def has_userinfo(url):
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return parts.username is not None or parts.password is not None
+    except ValueError:
+        return True
+
+
+def main(argv, stdin=sys.stdin, stderr=sys.stderr, urlopen=None, env_path=ENV):
+    stderr = Quiet(stderr)  # closed or full: dropped, never on stdout, never a different exit code
+    if argv != ["-"]:
+        print("usage: aim-webhook-send -", file=stderr)
+        return 2
+    text = stdin.read().strip()
+    if not text:
+        print("empty message, nothing sent", file=stderr)
+        return 1
+    try:
+        conf = read_env(env_path)
+    except FileNotFoundError:
+        print(f"no {env_path}: write WEBHOOK_URL=... into it (README, Senders)", file=stderr)
+        return 1
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"cannot read {env_path}: {type(e).__name__}", file=stderr)
+        return 1
+    warn_if_open(env_path, stderr)
+    url = conf.get("WEBHOOK_URL", "")
+    if not url:
+        print(f"missing in {env_path}: WEBHOOK_URL", file=stderr)
+        return 1
+    fmt = (conf.get("WEBHOOK_FORMAT") or "text").lower()
+    if fmt not in FORMATS:
+        print(f"WEBHOOK_FORMAT must be one of {', '.join(FORMATS)}", file=stderr)
+        return 1
+    if not url_allowed(url):
+        print("WEBHOOK_URL must start with https:// (plain http:// only to this machine: localhost, 127.x, ::1)", file=stderr)
+        return 1
+    if has_userinfo(url):
+        print("WEBHOOK_URL must not hold a user name or password", file=stderr)
+        return 1
+    if fmt == "slack":
+        body, ctype = json.dumps({"text": text}).encode(), "application/json"
+    elif fmt == "discord":
+        body, ctype = json.dumps({"content": cut(text, DISCORD_CAP)}).encode(), "application/json"
+    else:
+        body, ctype = text.encode("utf-8"), "text/plain; charset=utf-8"
+    # Discord (behind Cloudflare) refuses urllib's default User-Agent
+    req = urllib.request.Request(url, data=body, method="POST",
+                                 headers={"Content-Type": ctype, "User-Agent": "agent-io-monitor"})
+    try:
+        with (urlopen or opener_for(url).open)(req, timeout=30) as r:
+            r.read()
+    except urllib.error.HTTPError as e:
+        print(f"webhook refused: HTTP {e.code}", file=stderr)
+        return 1
+    except Exception as e:  # any other error (InvalidURL quotes the URL): its class only
+        print(f"send failed: {type(e).__name__}", file=stderr)
+        return 1
+    return 0
+
+
+def run_as_program():
+    """`main` for a real process: one line, never a traceback, for an error the code did not expect; and an exit code
+    that a closed or full stdout or stderr cannot change (the interpreter's own exit flush would make it 120)."""
+    try:
+        rc = main(sys.argv[1:])  # main wraps its own stderr in Quiet
+    except Exception as e:  # never a traceback: it could quote a token or a URL
+        print(f"aim-webhook-send failed: {type(e).__name__}", file=Quiet(sys.stderr))
+        rc = 1
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None:
+                stream.flush()
+        except (OSError, ValueError):
+            os._exit(rc)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(run_as_program())

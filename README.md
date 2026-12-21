@@ -2,7 +2,7 @@
 
 # agent-io-monitor
 
-Watches how much each AI coding agent on this Ubuntu machine writes to disk, and sends a Telegram alert early when one of them starts wearing out the SSD. Antigravity (task logs rewritten in full every second) and Codex CLI (TRACE logs in SQLite) both shipped bugs like that in 2026.
+Watches how much each AI coding agent on this Ubuntu machine (or Mac, see [macOS](#macos)) writes to disk, and alerts you early (a desktop popup, Telegram or a webhook) when one of them starts wearing out the SSD. Antigravity (task logs rewritten in full every second) and Codex CLI (TRACE logs in SQLite) both shipped bugs like that in 2026.
 
 Agents watched by default: `claude`, `codex`, `agy`, `antigravity`, `gemini`, `opencode`, `cursor-agent`, `hermes`.
 
@@ -13,116 +13,118 @@ Agents watched by default: `claude`, `codex`, `agy`, `antigravity`, `gemini`, `o
 - A **session** is one agent process plus every process it started. A process that detaches stays in its session until it exits. A background job whose shell already exited (`cmd &`) still joins when its session leader was seen in the session (and no other agent session has had processes in it, nor did when the job was first seen). An agent started by another agent (codex run from claude) is its own session.
 - Each session is split into **self** (the agent's own threads) and **children** (the tools and builds it ran). A large `children` number usually means a build or install, not a bug in the agent itself.
 
-## Alerts (Telegram, CoS topic)
+## Alerts
 <img src="assets/feature-alert.svg" alt="An alert when one session writes 2 GB/h or more averaged over 15 minutes" width="100%">
 <img src="assets/feature-daily.svg" alt="A daily budget of 50 GB for all agents together" width="100%">
 
 - One session writes ≥ 2 GB/h averaged over 15 minutes (it needs 15 minutes of samples first; the window is measured on the boot clock, which counts suspend but ignores clock changes, so setting the clock does not move an alert). The alert repeats at most every 6 hours while it lasts.
 - All agents together write ≥ 50 GB in one local day (once per day).
-- Sent through `~/.local/bin/cos-tg-send`; a failed send is logged and retried at the next sample.
+- Sent through a sender (see Senders); a failed send is logged and retried at the next sample.
+- A rate alert names the agent, its pid and working folder, the rate, how much came from the agent itself and from the processes it started, and the files the session holds open for writing. After the files it adds what to do:
+  - a known agent bug, when a file matches it: Codex's TRACE logs in `~/.codex/logs_*.sqlite` ([openai/codex#28224](https://github.com/openai/codex/issues/28224), closed July 2026: update Codex to 0.145.0 or later, the first release with all its fixes), Antigravity's `task-*.log` rewritten in full every second while a background command prints output ([the report](https://discuss.ai.google.dev/t/bug-language-server-causes-extreme-disk-writes-when-terminal-commands-emit-frequent-r-progress-updates/178195));
+  - when the processes it started wrote at least 80% of the window, that this is most likely a build, install or test; when the agent itself wrote at least 80%, to look at the agent's own logs and caches (also beside one known bug; at most three such lines in all);
+  - the yearly volume at this rate (TB per year) and, when `AIM_SSD_TBW` is set to the drive's rated endurance in TB written (on the drive's datasheet, for example `600`), the share of it used per year.
 
 Changing a threshold or the agent list is an owner decision (`agent_io_monitor/rules.py`, `agent_io_monitor/procfs.py`).
 
-## Telegram setup (from a new bot)
-This machine already sends through the CoS bot (`~/.local/bin/cos-tg-send`). Follow these steps on a new machine, or to send alerts through a bot of their own. The token is a password: never paste it into a chat, a ticket, a commit or a shell command line.
+## Senders
+The monitor hands each alert to a sender program: it runs `<sender> -` with the text on stdin; exit 0 means sent, anything else is logged with the last 300 characters of stderr and retried at the next sample. Three senders come with the checkout, in `senders/`; any program that follows the same rule works too.
 
-1. **Create the bot.** In Telegram, open `@BotFather`, send `/newbot`, give a display name, then a username that ends in `bot`. BotFather replies with the token (`123456789:AA…`). Copy it.
-2. **Store the token** in a file only you can read (the prompt keeps it out of the shell history):
-   ```bash
-   mkdir -p ~/.config/agent-io-monitor
-   read -rsp "Bot token: " TOKEN; echo
-   (umask 077; printf 'TELEGRAM_BOT_TOKEN=%s\n' "$TOKEN" > ~/.config/agent-io-monitor/telegram.env)
-   unset TOKEN
-   ```
-3. **Say hello to the bot** where the alerts should go:
-   - Private chat: open the bot and press **Start**.
-   - Group: add the bot, then send `/start@<bot username>` in the group (by default a bot in a group only sees commands and mentions).
-   - Group with topics: send that command inside the topic.
-4. **Find the chat id** (and the topic id). This reads the bot's recent messages:
-   ```bash
-   python3 - <<'EOF'
-   import json, os, urllib.request
-   env = dict(l.strip().split("=", 1) for l in open(os.path.expanduser("~/.config/agent-io-monitor/telegram.env")) if "=" in l)
-   url = f"https://api.telegram.org/bot{env['TELEGRAM_BOT_TOKEN']}/getUpdates"
-   for u in json.load(urllib.request.urlopen(url, timeout=30))["result"]:
-       m = u.get("message") or u.get("channel_post") or {}
-       c = m.get("chat", {})
-       print("chat id:", c.get("id"), c.get("type"), c.get("title") or c.get("username"), "| topic id:", m.get("message_thread_id"))
-   EOF
-   ```
-   A group's id starts with `-100`. Add the values to the file (leave out the topic line for a private chat or a group without topics):
-   ```bash
-   echo 'TELEGRAM_CHAT_ID=<chat id>' >> ~/.config/agent-io-monitor/telegram.env
-   echo 'TELEGRAM_THREAD_ID=<topic id>' >> ~/.config/agent-io-monitor/telegram.env
-   ```
-   Nothing printed? Send the message of step 3 again: Telegram keeps updates for 24 hours only. An `HTTP Error 409` means another program already reads this bot (a webhook or a listener such as the CoS one); use a separate bot for the monitor.
-5. **Install a sender.** The monitor runs `<sender> -` with the alert text on stdin; exit 0 means sent, anything else is logged with the last 300 characters of stderr and retried at the next sample. Save this as `~/.local/bin/aim-tg-send`, then `chmod 700 ~/.local/bin/aim-tg-send`:
-   ```python
-   #!/usr/bin/env python3
-   """Post stdin to Telegram. Usage: aim-tg-send -  (exit 0 = sent). Never prints the token."""
-   import json, os, sys, urllib.error, urllib.parse, urllib.request
+Which sender is used, when `AIM_SEND` is not set:
+1. `~/.local/bin/cos-tg-send`, when it exists (the owner's machine, unchanged);
+2. else `senders/aim-desktop-send`, on macOS with `osascript`, else when `notify-send` is installed (a desktop popup, no setup);
+3. else none: each alert is logged as not sent (`no sender: set AIM_SEND …`) and `doctor` reports FAIL.
 
-   ENV = os.path.expanduser("~/.config/agent-io-monitor/telegram.env")
+`AIM_SEND`, when set, always wins. To point the service at a sender, run `systemctl --user edit agent-io-monitor` and add the lines below (the override survives `./install.sh`, which only replaces the main unit file); then `systemctl --user restart agent-io-monitor`, and check with `systemctl --user show agent-io-monitor -p Environment`.
+```ini
+[Service]
+Environment=AIM_SEND=<your checkout>/senders/aim-tg-send
+```
+Check the whole path with `python3 -m agent_io_monitor test-alert` (prints `sent`, or the sender's reason).
 
-   def main():
-       if sys.argv[1:] != ["-"]:
-           sys.exit("usage: aim-tg-send -")
-       text = sys.stdin.read().strip()[:4000]  # Telegram's limit is 4096 characters
-       if not text:
-           sys.exit("empty message, nothing sent")
-       conf = dict(l.strip().split("=", 1) for l in open(ENV, encoding="utf-8") if "=" in l)
-       missing = [k for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID") if not conf.get(k)]
-       if missing:
-           sys.exit(f"missing in {ENV}: {', '.join(missing)}")
-       data = {"chat_id": conf["TELEGRAM_CHAT_ID"], "text": text, "disable_web_page_preview": "true"}
-       if conf.get("TELEGRAM_THREAD_ID"):
-           data["message_thread_id"] = conf["TELEGRAM_THREAD_ID"]
-       url = f"https://api.telegram.org/bot{conf['TELEGRAM_BOT_TOKEN']}/sendMessage"
-       try:
-           with urllib.request.urlopen(url, urllib.parse.urlencode(data).encode(), timeout=30) as r:
-               json.load(r)
-       except urllib.error.HTTPError as e:
-           try:
-               why = json.load(e).get("description", "")
-           except ValueError:
-               why = ""
-           sys.exit(f"telegram refused: HTTP {e.code} {why}")
-       except (OSError, ValueError) as e:
-           sys.exit(f"send failed: {type(e).__name__}")
+The Telegram and webhook senders keep secrets in `~/.config/agent-io-monitor/*.env`. When such a file is open to group or others, the sender still sends and prints `warning: <file> is open to group or others: chmod 600 <file>`, and `doctor` shows `WARN config files`.
 
-   main()
-   ```
-6. **Send a test message** from the repo folder. It prints `sent` and the message arrives:
-   ```bash
-   cd <your checkout of agent-io-monitor>
-   AIM_SEND="$HOME/.local/bin/aim-tg-send" python3 -m agent_io_monitor test-alert
-   ```
-7. **Point the service at the sender.** Run `systemctl --user edit agent-io-monitor` and add the lines below; the override survives `./install.sh`, which only replaces the main unit file. Then `systemctl --user restart agent-io-monitor`, and check with `systemctl --user show agent-io-monitor -p Environment`.
-   ```ini
-   [Service]
-   Environment=AIM_SEND=%h/.local/bin/aim-tg-send
-   ```
+### Desktop popup (`aim-desktop-send`)
+Shows the alert through `notify-send` (Ubuntu: `sudo apt install libnotify-bin`), or on macOS through `osascript`, even when Homebrew has installed `notify-send` there (a Notification Center banner; the text is passed as an argument, never as script). On Linux alerts stay on screen until dismissed (critical urgency) and the test message does not; on macOS how long any of them stays is the notification style set for Script Editor in System Settings, Notifications (Banners go away after a few seconds and stay in Notification Center; Alerts stay until dismissed). It needs a graphical session: on a server it exits 1 and the monitor logs it, so use Telegram or a webhook there.
+
+### Telegram (`aim-tg-send`)
+1. In Telegram, open `@BotFather`, send `/newbot`, give a display name, then a username that ends in `bot`. BotFather replies with the token (`123456789:AA…`). The token is a password: never paste it into a chat, a ticket, a commit or a shell command line.
+2. Run `senders/aim-tg-send --setup`. It asks for the token (not shown) and checks it with Telegram, then asks you to say hello to the bot where the alerts should go (a private chat: press **Start**; a group: send `/start@<bot username>`; a group with topics: send it inside the topic), lists the chats that wrote to the bot, stores the one you pick and sends a test message. Everything goes into `~/.config/agent-io-monitor/telegram.env` (mode 600: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and `TELEGRAM_THREAD_ID` for a topic). It ends by printing the two lines for `systemctl --user edit agent-io-monitor` (the `Environment=` line is quoted, so a checkout path with spaces works). A Telegram answer without `"ok": true`, and a redirect, count as not sent.
+
+No chat listed? Send the hello again: Telegram keeps messages for 24 hours only. `HTTP 409` means another program already reads this bot (a webhook or a listener such as the CoS one): create a separate bot for the monitor.
 
 Common errors (printed by `test-alert`, and kept in `alerts.jsonl` for real alerts):
 | Error | Fix |
 |---|---|
-| `HTTP 401 Unauthorized` | Wrong or revoked token: store it again (step 2). |
-| `HTTP 400 Bad Request: chat not found` | Wrong chat id, or nobody pressed Start in the private chat (steps 3 and 4). |
+| `HTTP 401 Unauthorized` | Wrong or revoked token: run `--setup` again. |
+| `HTTP 400 Bad Request: chat not found` | Wrong chat id, or nobody pressed Start in the private chat: run `--setup` again. |
 | `HTTP 400 Bad Request: message thread not found` | Wrong topic id, or the chat has no topics: fix or remove `TELEGRAM_THREAD_ID`. |
 | `HTTP 403 Forbidden: bot was blocked by the user` / `bot was kicked` | Unblock the bot, or add it back to the group. |
 | `HTTP 403 … not enough rights to send text messages` | Allow members (or the bot) to send messages in the group. |
 | `send failed: URLError` | No network or DNS; the monitor retries at the next sample. |
 
-If the token leaks, send `/revoke` to `@BotFather` for this bot, then store the new token (step 2).
+Telegram's part of an error is shown with the token and the chat id replaced by `<token>` and `<chat id>` (a chat id of fewer than 5 digits is left as is), and with any control character escaped, so an error is always one line. When `--setup` cannot print its output (stdout on a full disk or closed), it exits 1 and says where the chat was stored; when it cannot ask a question (stdin or stdout closed), it stops with exit 1 before storing the chat and asks you to run it again in a terminal.
+
+If the token leaks, send `/revoke` to `@BotFather` for this bot, then store the new token (`--setup` again).
+
+### Webhook (`aim-webhook-send`): Slack, Discord, ntfy
+Write `~/.config/agent-io-monitor/webhook.env` (the URL is a secret: keep the file mode 600):
+```bash
+mkdir -p ~/.config/agent-io-monitor
+read -rsp "Webhook URL: " URL; echo
+(umask 077; printf 'WEBHOOK_URL=%s\nWEBHOOK_FORMAT=slack\n' "$URL" > ~/.config/agent-io-monitor/webhook.env)
+unset URL
+```
+`WEBHOOK_FORMAT` is `slack` (Slack incoming webhook), `discord` (Discord webhook; text cut at 2,000 characters) or `text` (the default: the text as a plain body, which ntfy takes, for example `https://ntfy.sh/<your topic>`). The URL must be `https://`; plain `http://` only to this machine: `localhost` (not `localhost.`, which goes to DNS), any `127.x.x.x` address (also short forms such as `127.1`) or `::1` (also `::ffff:127.0.0.1`). These local addresses never go through a configured proxy. Errors print the HTTP status, never the URL.
 
 ## Use
 - Install or update the service: `./install.sh` from the checkout, in any folder (systemd user unit `agent-io-monitor`, runs that checkout, starts at login, restarts on failure). It asks systemd which folder the service runs now (drop-ins included, symlinks resolved). When that is another folder, a folder that no longer exists, or systemd cannot tell (for example a unit edited without `systemctl --user daemon-reload`), it stops and says so; `./install.sh --move` points the service at this checkout instead. If a drop-in in `~/.config/systemd/user/agent-io-monitor.service.d/` still sets another folder after the install, the service is not restarted and the drop-in is named. A folder name with a control character, a backslash or a space at the end is refused (systemd would read it differently).
 - Status and log: `systemctl --user status agent-io-monitor`, `journalctl --user -u agent-io-monitor`.
 - Measure by hand: `python3 -m agent_io_monitor once --seconds 30`.
 - A day's totals: `python3 -m agent_io_monitor report [YYYY-MM-DD]` (today by default; exit 1 when there is no data).
-- Check the Telegram path: `python3 -m agent_io_monitor test-alert`.
-- Settings (environment): `AIM_AGENTS` (comma list), `AIM_SEND` (sender path), `AIM_STATE` (log folder).
+- Check the alert path: `python3 -m agent_io_monitor test-alert` (sends one test message through the sender).
+- Check the setup: `python3 -m agent_io_monitor doctor`. One line per check, `OK`, `WARN` or `FAIL`: the per-thread write counters can be read, ASLR is on, the state folder can be written, which sender is used and why, whether a config file is open to group or others, whether the service is active, which agents run now. It sends nothing. Exit 0 when nothing failed, 1 otherwise.
+- Settings (environment): `AIM_AGENTS` (comma list), `AIM_SEND` (sender path), `AIM_STATE` (log folder), `AIM_SSD_TBW` (the drive's rated TB written, for the yearly share in alerts).
 - Log: `~/.local/state/agent-io-monitor/` (`samples-YYYY-MM-DD.jsonl`, one line per minute with active sessions; `alerts.jsonl`), kept 30 days; `sessions.json` holds which agents (name, pid, start time) have been in each live session id. Command lines are never logged.
+
+## macOS
+The same monitor runs on macOS (checked on macOS 27.2, Apple silicon, with the system `/usr/bin/python3`): the same agents, alert rules, thresholds, senders and log files. Only the way it reads the machine differs:
+
+| | Linux | macOS |
+|---|---|---|
+| Write counter | per thread, `/proc/<pid>/task/<tid>/io` `write_bytes` | per process, `proc_pid_rusage` `ri_logical_writes` |
+| Process list, parent, group | `/proc/<pid>/stat` | `sysctl kern.proc.all` (every user's processes, as `ps`) |
+| Session id | `/proc/<pid>/stat` | `getsid(pid)` |
+| Working folder, open files | `/proc/<pid>/cwd`, `fd`, `fdinfo` | `proc_pidinfo` (this user's processes; given up after 2 s, see the limits) |
+| Agent name | comm, argv | the same, argv from `sysctl kern.procargs2` (only the first two arguments are read, never kept) |
+| Pid counter (reused session ids) | `/proc/sys/kernel/ns_last_pid` | the pid of a `/usr/bin/true` started before and after each listing (macOS hands out pids in order) |
+| Whole disk | `/sys/block/*/stat` | `ioreg` block storage statistics, disk images left out |
+| Network and FUSE mounts | `/proc/self/mounts` | `getfsstat` (cached figures, never asks a hung mount) |
+| Boot id, steady clock | `boot_id`, `CLOCK_BOOTTIME` | `kern.bootsessionuuid`, `CLOCK_MONOTONIC` (counts sleep on macOS) |
+| Service | systemd user unit, `./install.sh` | launchd user agent `com.0xdchu.agent-io-monitor`, `./install-macos.sh` |
+
+The macOS counter, checked on this Mac: each write to a file counts when it is made, for the process that made it, also into a file kept open that the system writes out later, and through `mmap` (there only the first write to each page: a mapped file rewritten over and over counts about its size, 36 MB for 120 MB of rewrites of a 40 MB file); what a reaped child wrote is never added to its parent; an `exec` keeps the count; `/dev/null` counts nothing. So nothing is counted twice, and there is no ASLR check. (The other macOS counter, `ri_diskio_byteswritten`, counted 0 for 80 MB written into files kept open: a leaking log, the main thing to catch.)
+
+- Install or update: `./install-macos.sh` from the checkout, in any folder. macOS privacy protection keeps a background `python3` out of Documents, Desktop, Downloads and iCloud Drive (it fails with `No module named agent_io_monitor`), so the agent runs a copy of `agent_io_monitor/` and `senders/` in `~/Library/Application Support/agent-io-monitor/app`. **Run it again after every `git pull`.** It refuses to switch to another checkout without `--move`, as `install.sh` does.
+- Status and log: `launchctl print gui/$(id -u)/com.0xdchu.agent-io-monitor`, `~/Library/Logs/agent-io-monitor/agent-io-monitor.log` (not rotated: the service logs a line at start and on errors only).
+- Restart: `launchctl kickstart -k gui/$(id -u)/com.0xdchu.agent-io-monitor`. Remove: `launchctl bootout gui/$(id -u)/com.0xdchu.agent-io-monitor`, then delete the plist in `~/Library/LaunchAgents/` and `~/Library/Application Support/agent-io-monitor/`.
+- Set `AIM_SEND` for the agent: add it under `EnvironmentVariables` in the plist (`/usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:AIM_SEND string <path>" ~/Library/LaunchAgents/com.0xdchu.agent-io-monitor.plist`), then `launchctl bootout` and `launchctl bootstrap gui/$(id -u) <plist>`, or run `./install-macos.sh` again. The installer keeps every setting under `EnvironmentVariables` and only replaces `AIM_CHECKOUT`.
+- The log's `start` field is the process start time in microseconds of wall time on macOS (clock ticks since boot on Linux); either way it only names a process together with its pid.
+
+macOS limits, in addition to those below:
+- The counter counts writes as the program makes them, not what reaches the drive: a program that rewrites the same bytes over and over counts every rewrite (1 MB rewritten 5 times a second counted 49 MB in 10 s, with nothing reaching the drive yet), so on a Mac such a program can raise an alert that Linux, which counts what is written back, would not.
+- The first write to each 16 KB page that was not already waiting to be written counts the whole page, whatever its size: each new small file counts at least 16 KB (30,000 new files of 1,000 bytes counted 515 MB; Linux, about 4 KB a file: some 120 MB), and so do small appends each flushed to the drive before the next (3,000 appends of 100 bytes, each followed by `fsync`, counted 49.5 MB). So a large install (`npm install` and the like) run by an agent can raise a false alert on a Mac. Accepted (owner decision 2026-12-17): missing a leaking log costs more than one extra alert.
+- Writes to external drives (USB, Thunderbolt) are not counted for any agent: the macOS counter leaves them out, and no other per-process counter has them. The whole-disk total does include them. Accepted (owner decision 2026-12-21): the monitor guards the internal drive.
+- Reading a process's working folder and open files makes macOS check each file on its own file system, which can hang when that is a network mount that no longer answers. Each such read is given up after 2 seconds: that process then shows `?` and no files, and is not read that way again for as long as it runs (owner decision 2026-12-21). The read left waiting holds one thread until the mount answers.
+- Agent names match case-sensitively, as on Linux: a desktop app whose binary is capitalised (`Claude`, `Codex`, `Cursor`) is not an agent, so only the command-line agents are watched (owner decision 2026-12-17).
+- Working folders and open files of another user's processes cannot be read (`?`, no files listed); their counters are hidden, as on Linux.
+- Zombies (exited, not yet reaped) are not listed: macOS gives no session id for them. They write nothing.
+- A Python agent is matched by its script's name also when macOS runs it as `…/Python.app/Contents/MacOS/Python <script>`.
+- When the whole-disk total cannot be read (`ioreg` failing before a first good read), that sample's `disk` is 0 and the next is measured from the last known total.
+- A process's last minute of writes before it exits is not counted, as on Linux; but writes of threads that ended earlier are (the counter is per process).
+- A reused session id is noticed through the pid counter as on Linux, but macOS hands out at most 99,999 pids before it goes round: more than that between two samples (some 1,700 new processes a second) would go unnoticed. Start times use the wall clock: a child started after a backward clock step can look older than its parent, and is then taken for unrelated; that child and what it starts are counted for no agent, for as long as they run.
+- Alert files in privacy-protected folders cannot be `stat`ed by the background agent; they follow by write offset.
+- Whether a desktop banner shows depends on the notification settings for Script Editor (osascript's notifications appear under it).
 
 ## Limits
 - Threads and processes that live less than one minute (short build steps, quick commands) are not counted, nor what a thread writes in its last minute before exiting. A runaway agent writes continuously from long-lived threads, which is what this catches.
@@ -139,7 +141,7 @@ If the token leaks, send `/revoke` to `@BotFather` for this bot, then store the 
 - Alerts list the files the session holds open for writing, most recently modified first; `stat` runs with a 2-second deadline so a hung network mount cannot block the monitor, files on network and FUSE mounts are checked after local ones, and files not checked in time follow by write offset. At most 16 `stat` threads run per alert and 64 in all, so retried alerts on a hung mount cannot pile up threads; once 64 are blocked, files are listed by write offset alone.
 
 ## Develop
-- `python3 -m unittest discover -s tests -q`
+- `python3 -m unittest discover -s tests -q` (on macOS the Linux-only tests are skipped, and the macOS ones run against the real kernel; on Linux the reverse)
 - `python3 -m compileall -q agent_io_monitor tests`
 
 ## Brand

@@ -1,0 +1,75 @@
+# AIM-23 run 3 (2026-12-21), macOS 27.2, /usr/bin/python3 3.9.6, branch rebased onto main
+# working folders of other projects masked for publication (2026-12-21); numbers unchanged
+
+## once --seconds 10 (exit 0)
+```
+agent               pid       self   children       MB/h  cwd
+claude            46679       0 MB       0 MB         38  ~/Documents/projects
+agy               46128       0 MB       0 MB          0  ~/Documents/projects/repo-c
+claude            26789       0 MB       0 MB          0  ~/Documents
+claude            46703       0 MB       0 MB          0  ~/Documents/projects/repo-c
+agy               38005       0 MB       0 MB          0  ~/Documents/projects/repo-c
+agy               39555       0 MB       0 MB          0  ~/Documents/projects/repo-c
+claude            54961       0 MB       0 MB          0  ~
+
+10s: agents 0 MB, whole disk 3 MB
+```
+
+## doctor (exit 0)
+```
+OK   write counters: proc_pid_rusage ri_logical_writes is readable
+OK   state folder: ~/.local/state/agent-io-monitor is writable
+OK   sender: ~/Documents/projects/agent-io-monitor/senders/aim-desktop-send (desktop popup (osascript found))
+OK   config files: no *.env in ~/.config/agent-io-monitor is open to group or others
+OK   service: running (launchd)
+OK   agents: agy ×3, claude ×4
+```
+
+## install-macos.sh: the recorded checkout had been moved (~/Documents/agent-io-monitor no longer exists)
+```
+$ ./install-macos.sh   (exit 1, nothing changed)
+install-macos.sh: the agent is already installed from ~/Documents/agent-io-monitor (no longer exists),
+  not ~/Documents/projects/agent-io-monitor. Run ./install-macos.sh --move to point it at this checkout.
+$ ./install-macos.sh --move   (exit 0), then launchctl print:
+	state = running
+	runs = 1
+	last exit code = (never exited)
+AIM_CHECKOUT = ~/Documents/projects/agent-io-monitor
+```
+Service log: started 10:05:05; the next sample at 10:06:05 (sessions: claude).
+
+Then a plain re-install over the loaded agent, from the same checkout (exit 0):
+```
+installed: ~/Library/LaunchAgents/com.0xdchu.agent-io-monitor.plist runs a copy of ~/Documents/projects/agent-io-monitor in ~/Library/Application Support/agent-io-monitor/app (run ./install-macos.sh again after an update)
+	state = running
+	working directory = ~/Library/Application Support/agent-io-monitor/app
+log: ~/Library/Logs/agent-io-monitor/agent-io-monitor.log
+	state = running
+```
+
+## Bounded: snapshot cost (824 processes, 5 runs each)
+With the worker hop: median 55 ms; reads called directly: 48 ms.
+
+## After the run 3 review fixes (8e7ae57): re-install, once and doctor
+```
+$ ./install-macos.sh   (exit 0, over the loaded agent)
+	state = running
+	runs = 1
+$ /usr/bin/python3 -m agent_io_monitor once --seconds 10   (exit 0)
+agent               pid       self   children       MB/h  cwd
+claude            46703       0 MB      12 MB       4343  ~/Documents/projects/repo-c
+claude            54961       0 MB       0 MB          0  ~
+claude            26789       0 MB       0 MB          0  ~/Documents
+agy               46128       0 MB       0 MB          0  ~/Documents/projects/repo-c
+claude            46679       0 MB       0 MB          0  ~/Documents/projects
+
+10s: agents 12 MB, whole disk 83 MB
+$ /usr/bin/python3 -m agent_io_monitor doctor   (exit 0)
+OK   write counters: proc_pid_rusage ri_logical_writes is readable
+OK   state folder: ~/.local/state/agent-io-monitor is writable
+OK   sender: ~/Documents/projects/agent-io-monitor/senders/aim-desktop-send (desktop popup (osascript found))
+OK   config files: no *.env in ~/.config/agent-io-monitor is open to group or others
+OK   service: running (launchd)
+OK   agents: agy ×1, claude ×4
+```
+Service log: started 11:25:45; the next sample at 11:26:45 (2 sessions).

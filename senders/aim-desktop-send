@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Show stdin as a desktop popup through notify-send (Linux) or osascript (macOS). Usage: aim-desktop-send -
+(exit 0 = shown).
+
+A sender for agent-io-monitor (AIM_SEND). Needs a graphical session; on a server it exits 1 and the monitor logs it.
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+CAP = 2000
+
+
+class Quiet:
+    """An output stream that never raises: a write to a closed or full stream is dropped, so what the sender
+    prints can never change its exit code (0 sent, 1 not sent, 2 usage)."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def write(self, text):
+        try:
+            return self.stream.write(text) if self.stream is not None else len(text)
+        except (OSError, ValueError):
+            return len(text)
+
+    def flush(self):
+        try:
+            if self.stream is not None:
+                self.stream.flush()
+        except (OSError, ValueError):
+            pass
+
+
+def cut(text, cap):
+    return text if len(text) <= cap else text[: cap - 1] + "…"
+
+
+def mac_command(osascript, text):
+    """A macOS notification. The text goes in as an argument of the script, never into its source, so no quote or
+    backslash in it can change what runs."""
+    return [osascript, "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)",
+            "-e", "end run", "agent-io-monitor", cut(text, CAP)]
+
+
+def main(argv, stdin=sys.stdin, stderr=sys.stderr, run=subprocess.run, which=shutil.which, platform=None):
+    stderr = Quiet(stderr)  # closed or full: dropped, never on stdout, never a different exit code
+    if argv != ["-"]:
+        print("usage: aim-desktop-send -", file=stderr)
+        return 2
+    text = stdin.read().strip()
+    if not text:
+        print("empty message, nothing shown", file=stderr)
+        return 1
+    mac = (sys.platform if platform is None else platform) == "darwin"
+    osascript = which("osascript") if mac else None  # before a Homebrew notify-send, which has no D-Bus on a Mac
+    notifier = None if osascript else which("notify-send")
+    if osascript:
+        tool = "osascript"
+        cmd = mac_command(osascript, text)
+    elif notifier:
+        tool = "notify-send"
+        urgency = "normal" if text.startswith("✅") else "critical"
+        cmd = [notifier, "--app-name=agent-io-monitor", f"--urgency={urgency}", "--", "agent-io-monitor",
+               cut(text, CAP)]
+    else:
+        print("neither notify-send nor osascript found" if mac else
+              "notify-send not found (Ubuntu: sudo apt install libnotify-bin)", file=stderr)
+        return 1
+    try:
+        p = run(cmd, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"{tool} failed: {type(e).__name__}", file=stderr)
+        return 1
+    if p.returncode != 0:
+        print(f"{tool} failed: exit {p.returncode}: {(p.stderr or '').strip()[-300:]}", file=stderr)
+        return 1
+    return 0
+
+
+def run_as_program():
+    """`main` for a real process: one line, never a traceback, for an error the code did not expect; and an exit code
+    that a closed or full stdout or stderr cannot change (the interpreter's own exit flush would make it 120)."""
+    try:
+        rc = main(sys.argv[1:])  # main wraps its own stderr in Quiet
+    except Exception as e:  # never a traceback: it could quote a token or a URL
+        print(f"aim-desktop-send failed: {type(e).__name__}", file=Quiet(sys.stderr))
+        rc = 1
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None:
+                stream.flush()
+        except (OSError, ValueError):
+            os._exit(rc)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(run_as_program())

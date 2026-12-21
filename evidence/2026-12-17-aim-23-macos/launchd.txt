@@ -1,0 +1,69 @@
+$ launchctl print gui/$(id -u)/com.0xdchu.agent-io-monitor (selected lines)
+# working folders of other projects masked for publication (2026-12-21); numbers unchanged
+	state = running
+	program = /usr/bin/python3
+	working directory = ~/Library/Application Support/agent-io-monitor/app
+		AIM_CHECKOUT => ~/Documents/agent-io-monitor
+	runs = 1
+	pid = 33947
+	last exit code = (never exited)
+		state = active
+
+$ plutil -p ~/Library/LaunchAgents/com.0xdchu.agent-io-monitor.plist
+{
+  "EnvironmentVariables" => {
+    "AIM_CHECKOUT" => "~/Documents/agent-io-monitor"
+  }
+  "KeepAlive" => true
+  "Label" => "com.0xdchu.agent-io-monitor"
+  "Nice" => 10
+  "ProcessType" => "Background"
+  "ProgramArguments" => [
+    0 => "/usr/bin/python3"
+    1 => "-B"
+    2 => "-m"
+    3 => "agent_io_monitor"
+    4 => "run"
+  ]
+  "RunAtLoad" => true
+  "StandardErrorPath" => "~/Library/Logs/agent-io-monitor/agent-io-monitor.log"
+  "StandardOutPath" => "~/Library/Logs/agent-io-monitor/agent-io-monitor.log"
+  "ThrottleInterval" => 30
+  "WorkingDirectory" => "~/Library/Application Support/agent-io-monitor/app"
+}
+
+$ log (first: the failed install that ran the checkout in ~/Documents; then the copy; 18:57-18:58 the re-installs after the bootstrap fix)
+/Library/Developer/CommandLineTools/usr/bin/python3: No module named agent_io_monitor
+/Library/Developer/CommandLineTools/usr/bin/python3: No module named agent_io_monitor
+/Library/Developer/CommandLineTools/usr/bin/python3: No module named agent_io_monitor
+/Library/Developer/CommandLineTools/usr/bin/python3: No module named agent_io_monitor
+/Library/Developer/CommandLineTools/usr/bin/python3: No module named agent_io_monitor
+2026-12-17 18:16:32 started; agents claude,codex,agy,antigravity,gemini,opencode,cursor-agent,hermes; state ~/.local/state/agent-io-monitor
+2026-12-17 18:19:01 started; agents claude,codex,agy,antigravity,gemini,opencode,cursor-agent,hermes; state ~/.local/state/agent-io-monitor
+2026-12-17 18:57:52 started; agents claude,codex,agy,antigravity,gemini,opencode,cursor-agent,hermes; state ~/.local/state/agent-io-monitor
+2026-12-17 18:58:14 started; agents claude,codex,agy,antigravity,gemini,opencode,cursor-agent,hermes; state ~/.local/state/agent-io-monitor
+2026-12-17 18:58:15 started; agents claude,codex,agy,antigravity,gemini,opencode,cursor-agent,hermes; state ~/.local/state/agent-io-monitor
+
+$ samples today (last 2 lines)
+{"t": 1797508815, "disk": 131129344, "sessions": [{"agent": "claude", "pid": 91098, "start": 1797503493434775, "cwd": "~/Documents", "self": 413696, "children": 0}, {"agent": "claude", "pid": 10495, "start": 1797504371541120, "cwd": "~/Documents", "self": 122880, "children": 253952}, {"agent": "claude", "pid": 58026, "start": 1797465829332371, "cwd": "~/Documents", "self": 217088, "children": 2813952}]}
+{"t": 1797508875, "disk": 1285730304, "sessions": [{"agent": "claude", "pid": 91098, "start": 1797503493434775, "cwd": "~/Documents", "self": 114688, "children": 372736}, {"agent": "claude", "pid": 10495, "start": 1797504371541120, "cwd": "~/Documents", "self": 73728, "children": 0}, {"agent": "claude", "pid": 58026, "start": 1797465829332371, "cwd": "~/Documents", "self": 32768, "children": 1257472}]}
+
+$ the re-install before the fix (18:55):
+Bootstrap failed: 5: Input/output error
+Try re-running the command as root for richer errors.
+exit=5; then: Could not find service "com.0xdchu.agent-io-monitor" in domain for user gui: 501
+
+$ round 2 (ri_logical_writes; env kept; enable before bootstrap): ./install-macos.sh  -> exit 0, 19:50:36 started
+$ launchctl print (selected lines, 70 s later)
+	state = running
+	working directory = ~/Library/Application Support/agent-io-monitor/app
+	runs = 1
+	pid = 30206
+	last exit code = (never exited)
+$ the newest sample
+{"t": 1797511896, "disk": 250343424, "sessions": [{"agent": "claude", "pid": 10495, "start": 1797504371541120, "cwd": "~/Documents", "self": 282624, "children": 0}, {"agent": "claude", "pid": 91098, "start": 1797503493434775, "cwd": "~/Documents", "self": 0, "children": 20480}, {"agent": "claude", "pid": 99673, "start": 1797510895737376, "cwd": "~/Documents", "self": 454656, "children": 0}, {"agent": "claude", "pid": 50494, "start": 1797464891333351, "cwd": "~/Documents/projects/repo-a", "self": 704512, "children": 16384}, {"agent": "claude", "pid": 58026, "start": 1797465829332371, "cwd": "~/Documents", "self": 2572288, "children": 4534344}]}
+
+$ round 3 installer (refuses a loaded job without its plist, repair before the copy, enable hint): ./install-macos.sh -> exit 0
+	state = running
+	runs = 1
+	last exit code = (never exited)

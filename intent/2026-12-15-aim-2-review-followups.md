@@ -2,7 +2,7 @@
 status: shipped (PR #2)   # draft → approved → planned → building → verified → shipped (PR #n)
 ---
 # AIM-1 review follow-ups: alert files, nested-agent orphans, clock steps
-Plane AIM-2. The final AIM-1 review (PASS at 66b0513) left six realistic MINORs; owner decision 2026-12-15: file them in AIM-2, then "làm tiếp AIM-2". The parent intent is `2026-12-15-agent-write-monitor.md`; its thresholds, agent list and log format do not change.
+Plane AIM-2. The final AIM-1 review (PASS at 66b0513) left six realistic MINORs; owner decision 2026-12-15: file them in AIM-2, then "continue with AIM-2" (translated). The parent intent is `2026-12-15-agent-write-monitor.md`; its thresholds, agent list and log format do not change.
 
 ## Problem
 Three behaviours fall short of the parent intent: a rate alert can leave out the file being written when a session holds more than 200 writable files (SQLite files, written with pwrite, sit at offset 0 and were cut first); an orphan of a nested agent is credited to the outer session once the nested agent exits; and a wall-clock step changes when an alert fires. Three plan and test details are out of date.

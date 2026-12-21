@@ -1,5 +1,7 @@
 import os
 import subprocess
+import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -296,6 +298,7 @@ class SnapshotTest(unittest.TestCase):
 
 
 
+    @unittest.skipUnless(os.path.exists("/proc/self/stat"), "needs Linux /proc")
     def test_boot_ticks_is_the_clock_of_process_start_times(self):
         # AIM-5: a process started after the read has a start time at or after it; this one started before it
         own = procfs.parse_stat((Path("/proc") / str(os.getpid()) / "stat").read_text())[1]
@@ -310,6 +313,7 @@ class SnapshotTest(unittest.TestCase):
         self.assertGreaterEqual(start, ticks)
         self.assertLess(start - ticks, 100 * os.sysconf("SC_CLK_TCK"))
 
+    @unittest.skipUnless(hasattr(time, "CLOCK_BOOTTIME"), "CLOCK_BOOTTIME is Linux only")
     def test_boot_ticks_rounds_down(self):
         # a process started in the tick that is under way has that tick as its start time
         from unittest import mock

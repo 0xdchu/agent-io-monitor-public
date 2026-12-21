@@ -14,6 +14,11 @@ def temp_dir(test) -> Path:
     return d
 
 
+# Guardrail (AIM-20): a config permission check is tested with every single group/other bit, never a few modes.
+# Twice a check that looked only at read bits (or read and write) passed tests that used 0644-like modes.
+EACH_GROUP_OTHER_BIT = tuple(0o600 | bit for bit in (0o040, 0o020, 0o010, 0o004, 0o002, 0o001))
+
+
 def proc(pid, ppid, write=0, comm="bash", start=None, agent=False, cwd="/w", threads=None):
     """A process; by default one thread (tid = pid) whose counter is `write`."""
     if threads is None:

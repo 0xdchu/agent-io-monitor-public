@@ -7,6 +7,7 @@ install.sh refuses too (tested with a canned answer)."""
 import os
 import stat
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -54,6 +55,7 @@ for p in props:
 '''
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "install.sh is the systemd installer (Linux)")
 class InstallTest(unittest.TestCase):
     def setUp(self):
         self.root = temp_dir(self)

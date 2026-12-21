@@ -1,0 +1,30 @@
+openai/codex#28224, read with `gh issue view 28224 -R openai/codex --comments` on 2026-12-17 (AIM-20, intent Outcome 7).
+
+## State
+state: CLOSED
+closed: 2026-07-12T16:35:34Z
+title: Codex SQLite feedback logs can write ~640 TB/year and rapidly consume SSD endurance
+url: https://github.com/openai/codex/issues/28224
+
+## Comment lines that name the fixed versions
+> > Not quite yet. 0.144.1 does not have [#31789](https://github.com/openai/codex/pull/31789), [#31790](https://github.com/openai/codex/pull/31790), [#31791](https://github.com/openai/codex/pull/31791), and [#31792](https://github.com/openai/codex/pull/31792). 0.145.0-alpha.4 includes them, so 0.145.0 likely will too.
+> > Quick follow-up — 0.143.0 (published today) actually has #29599 in it now, and it works.
+> https://github.com/openai/codex/releases/tag/rust-v0.142.0
+> Not quite yet.  0.144.1 does not have #31789, #31790, #31791, and #31792.  0.145.0-alpha.4 includes them, so 0.145.0 likely will too.
+> Post-release macOS data point: I can still reproduce persistent SQLite log churn after upgrading to `rust-v0.142.0`.
+> Quick follow-up — 0.143.0 (published today) actually has #29599 in it now, and it works.
+
+## Releases that hold the fixes (gh api compare, 2026-12-17)
+#29599 merged 2026-06-23T10:18:25Z 63f8f547c0 Stop persisting bridged log events
+#31789 merged 2026-07-09T13:34:48Z acb78a41a0 Stop persisting RMCP service traces
+#31790 merged 2026-07-09T13:36:16Z c8d2db9cc0 Reduce MCP tool-list trace volume
+#31791 merged 2026-07-09T13:35:10Z bfa3eeb8bf Filter routine Hyper logs from SQLite
+#31792 merged 2026-07-09T13:35:03Z 538f29ed5d Summarize streamed response item logs
+rust-v0.143.0 contains #29599: ahead (merge commit behind the tag)
+rust-v0.145.0 contains acb78a41a0: ahead, behind_by 0
+rust-v0.145.0 contains c8d2db9cc0: ahead, behind_by 0
+rust-v0.145.0 contains bfa3eeb8bf: ahead, behind_by 0
+rust-v0.145.0 contains 538f29ed5d: ahead, behind_by 0
+rust-v0.145.0 published 2026-07-21T18:21:04Z
+
+So: 0.143.0 holds the first fix, 0.145.0 holds all five; the hint says 0.145.0 or later.

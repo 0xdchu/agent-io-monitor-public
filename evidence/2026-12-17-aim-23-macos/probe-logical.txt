@@ -1,0 +1,15 @@
+$ sw_vers; uname -m
+ProductName:		macOS
+ProductVersion:		27.2
+arm64
+$ python3 -I probe-logical.py <scratch>   (round 3: small files and mmap rewrite added)
+40 files kept open, 4 MB/s for 20 s (80 MB, no fsync)      diskio     0.0 MB   logical    79.9 MB
+open, write 30 MB, close (then idle)                       diskio    30.0 MB   logical    30.0 MB
+the same 1 MB rewritten 5 times a second for 10 s          diskio     0.0 MB   logical    49.0 MB
+/dev/null, 20 MB/s for 5 s                                 diskio     0.0 MB   logical     0.0 MB
+parent of a reaped child that wrote 30 MB                  diskio     0.0 MB   logical     0.0 MB
+30 MB through mmap, then msync                             diskio    30.0 MB   logical    30.2 MB
+3,000 new files of 100 bytes (0.3 MB), each closed         diskio    12.3 MB   logical    50.4 MB
+30,000 new files of 1,000 bytes (30 MB), each closed       diskio   122.9 MB   logical   514.8 MB
+the same 40 MB mmap'd file rewritten at 4 MB/s for 30 s, no msync diskio     0.0 MB   logical    36.0 MB
+20 MB written, then exec (before -> after)                 diskio 20.0 -> 20.0   logical 20.0 -> 20.0

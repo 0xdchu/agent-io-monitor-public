@@ -1,0 +1,7 @@
+format=text: exit 0; server got path='/hook/s3cret-token' content-type='text/plain; charset=utf-8' user-agent='agent-io-monitor'
+  body='⚠ agent-io-monitor: codex (pid 77) is writing 3.0 GB/h to disk'
+  body matches: True
+format=slack: exit 0; server got path='/hook/s3cret-token' content-type='application/json' user-agent='agent-io-monitor'
+  body='{"text": "\\u26a0 agent-io-monitor: codex (pid 77) is writing 3.0 GB/h to disk"}'
+  body matches: True
+server answers 500: exit 1; stderr='warning: /tmp/tmpppnfug67/.config/agent-io-monitor/webhook.env is open to group or others: chmod 600 /tmp/tmpppnfug67/.config/agent-io-monitor/webhook.env\nwebhook refused: HTTP 500'; URL secret in stderr: False

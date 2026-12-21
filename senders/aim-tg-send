@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""Post stdin to Telegram. Usage: aim-tg-send -  (exit 0 = sent), or aim-tg-send --setup (first time).
+
+A sender for agent-io-monitor (AIM_SEND). Reads ~/.config/agent-io-monitor/telegram.env (mode 600):
+  TELEGRAM_BOT_TOKEN=...   TELEGRAM_CHAT_ID=...   TELEGRAM_THREAD_ID=... (a topic, optional)
+--setup asks for the token (not shown), checks it, finds the chat you wrote to the bot from, stores both and sends a
+test message. The token is never printed.
+"""
+import getpass
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ENV = Path.home() / ".config" / "agent-io-monitor" / "telegram.env"
+API = "https://api.telegram.org/bot{token}/{method}"
+CAP = 4000  # Telegram's limit is 4096 characters
+TTY = "/dev/tty"  # where getpass prompts when it can open it (the controlling terminal); else on stderr
+TOKEN_RE = re.compile(r"[0-9]+:[A-Za-z0-9_-]{30,}")  # digits, a colon, then the secret: nothing else may go in a URL
+
+
+class Quiet:
+    """An output stream that never raises: a write to a closed or full stream is dropped, so what the sender
+    prints can never change its exit code (0 sent, 1 not sent, 2 usage)."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def write(self, text):
+        try:
+            return self.stream.write(text) if self.stream is not None else len(text)
+        except (OSError, ValueError):
+            return len(text)
+
+    def flush(self):
+        try:
+            if self.stream is not None:
+                self.stream.flush()
+        except (OSError, ValueError):
+            pass
+
+
+class Watched(Quiet):
+    """A Quiet stream for setup's output that remembers the first write or flush that failed (or a closed stream):
+    setup must not report success the user could not read."""
+
+    def __init__(self, stream):
+        super().__init__(stream)
+        self.failed = None if stream is not None else "closed"
+
+    def write(self, text):
+        try:
+            return self.stream.write(text) if self.stream is not None else len(text)
+        except (OSError, ValueError) as e:
+            self.failed = self.failed or type(e).__name__
+            return len(text)
+
+    def flush(self):
+        try:
+            if self.stream is not None:
+                self.stream.flush()
+        except (OSError, ValueError) as e:
+            self.failed = self.failed or type(e).__name__
+
+
+class NoOutput(Exception):
+    """A prompt could not be shown or answered (stdout full or closed, stdin closed): setup cannot go on asking."""
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is not followed: urllib then raises HTTPError with the 30x code (not sent)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
+class TgError(Exception):
+    def __init__(self, text, code=None):
+        super().__init__(text)
+        self.code = code
+
+
+def cut(text, cap):
+    return text if len(text) <= cap else text[: cap - 1] + "…"
+
+
+def read_env(path):
+    conf = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            k, v = line.split("=", 1)
+            conf[k.strip()] = v.strip()
+    return conf
+
+
+def warn_if_open(path, stderr):
+    """One warning line when the config file has any permission bit for group or others; the send goes on."""
+    try:
+        mode = Path(path).stat().st_mode
+    except OSError:
+        return
+    if mode & 0o077:
+        # `stderr` is main's Quiet stream: this line can never stop the send
+        print(f"warning: {path} is open to group or others: chmod 600 {path}", file=stderr)
+
+
+def service_line(path):
+    """The systemd line that sets AIM_SEND to `path`, quoted so that spaces, %, \\ and " survive."""
+    value = str(path).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    value = value.replace("\n", "\\n").replace("\t", "\\t")
+    value = "".join(f"\\x{ord(c):02x}" if c < " " or c == "\x7f" else c for c in value)
+    return f'Environment="AIM_SEND={value}"'
+
+
+def write_env(path, conf):
+    """Rewrite the whole file, mode 600 (also when an older file had another mode)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("".join(f"{k}={v}\n" for k, v in conf.items()))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def chat_forms(chat_id):
+    """The forms a description may quote the chat id in, longest first. A number: as written, without its minus sign,
+    and for a supergroup (-100...) without that prefix, each only with 5 digits or more (shorter ones would hide other
+    numbers). A channel's @username: with and without the @ (Telegram usernames have at least 5 characters)."""
+    cid = str(chat_id or "").strip()
+    if cid.startswith("@"):
+        forms = {cid, cid[1:]}
+        return sorted((f for f in forms if len(f.lstrip("@")) >= 5), key=len, reverse=True)
+    forms = {cid, cid.lstrip("-")}
+    if cid.startswith("-100"):
+        forms.add(cid[4:])
+    return sorted((f for f in forms if sum(c.isdigit() for c in f) >= 5), key=len, reverse=True)
+
+
+def printable(text):
+    """One printable line: a backslash doubled, every character a terminal would not print as itself escaped."""
+    return "".join("\\\\" if c == "\\" else c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
+def clean(text, token, chat_id=None):
+    """Telegram's (or a proxy's) description, safe for the monitor's log and a terminal: the token, its secret part
+    alone and the chat id taken out, then made one printable line."""
+    text = str(text).replace(token, "<token>")
+    secret = token.split(":", 1)[-1]
+    if len(secret) >= 8:
+        text = text.replace(secret, "<token>")
+    for form in chat_forms(chat_id):  # wherever it appears, glued or encoded (%40name): a garbled word beats a leak
+        text = re.sub(re.escape(form), "<chat id>", text, flags=re.IGNORECASE)  # usernames in any case
+    return printable(text)
+
+
+def call(urlopen, token, method, params=None):
+    """The `result` of one Bot API call; TgError with the HTTP status and Telegram's description, or the error
+    class, never the URL (it holds the token)."""
+    url = API.format(token=token, method=method)
+    chat_id = (params or {}).get("chat_id")
+    data = urllib.parse.urlencode(params).encode() if params is not None else None
+    try:
+        with urlopen(urllib.request.Request(url, data=data, headers={"User-Agent": "agent-io-monitor"}),
+                     timeout=30) as r:
+            body = json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            why = clean(json.load(e).get("description", ""), token, chat_id)
+        except Exception:
+            why = ""
+        raise TgError(f"telegram refused: HTTP {e.code} {why}".strip(), e.code) from None
+    except Exception as e:  # any other error (InvalidURL quotes the URL): its class only
+        raise TgError(f"send failed: {type(e).__name__}") from None
+    if not (isinstance(body, dict) and body.get("ok") is True):  # HTTP 200 alone does not mean sent
+        why = clean(body.get("description") or "", token, chat_id) if isinstance(body, dict) else None
+        raise TgError(f"telegram refused: {why}" if why else "telegram answered without ok", 200)
+    return body.get("result")
+
+
+def message_params(conf, text):
+    data = {"chat_id": conf["TELEGRAM_CHAT_ID"], "text": cut(text, CAP), "disable_web_page_preview": "true"}
+    if conf.get("TELEGRAM_THREAD_ID"):
+        data["message_thread_id"] = conf["TELEGRAM_THREAD_ID"]
+    return data
+
+
+def send(text, stderr, urlopen, env_path):
+    try:
+        conf = read_env(env_path)
+    except FileNotFoundError:
+        print(f"no {env_path}: run aim-tg-send --setup", file=stderr)
+        return 1
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"cannot read {env_path}: {type(e).__name__}", file=stderr)
+        return 1
+    warn_if_open(env_path, stderr)
+    missing = [k for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID") if not conf.get(k)]
+    if missing:
+        print(f"missing in {env_path}: {', '.join(missing)} (run aim-tg-send --setup)", file=stderr)
+        return 1
+    if not TOKEN_RE.fullmatch(conf["TELEGRAM_BOT_TOKEN"]):
+        print(f"TELEGRAM_BOT_TOKEN in {env_path} is not a bot token (a space, a comment or another character in "
+              f"it?): run aim-tg-send --setup", file=stderr)
+        return 1
+    try:
+        call(urlopen, conf["TELEGRAM_BOT_TOKEN"], "sendMessage", message_params(conf, text))
+    except TgError as e:
+        print(e, file=stderr)
+        return 1
+    return 0
+
+
+def chats_from(updates):
+    """Distinct (chat id, topic id) that wrote to the bot, in order, with a label."""
+    seen, out = set(), []
+    for u in updates or []:
+        m = u.get("message") or u.get("channel_post") or u.get("edited_message") or {}
+        c = m.get("chat") or {}
+        if "id" not in c:
+            continue
+        # a topic only in a forum; elsewhere message_thread_id is a reply chain, not a place to send to
+        key = (c["id"], m.get("message_thread_id") if m.get("is_topic_message") else None)
+        if key in seen:
+            continue
+        seen.add(key)
+        name = c.get("title") or c.get("username") or c.get("first_name") or "?"
+        out.append((c["id"], key[1], name, c.get("type", "?")))
+    return out
+
+
+def on_terminal(stream) -> bool:
+    try:
+        return stream is not None and stream.isatty()
+    except (OSError, ValueError):  # closed
+        return False
+
+
+def setup(stdout, stderr, urlopen, env_path, getpass_fn, input_fn, tty=None, input_prompt_to=None, echo_ends=False):
+    """`tty`: the terminal the token prompt went to when getpass could open it (None: the prompt function is not
+    getpass, or it went to stderr). `input_prompt_to`: the stream a later question's prompt goes to (None: stdout);
+    `echo_ends`: an answer that was read but cannot be decoded has had its Enter echoed at the end of that line."""
+    input_prompt_to = stdout if input_prompt_to is None else input_prompt_to
+
+    def end_input_prompt():
+        input_prompt_to.write("\n")
+        input_prompt_to.flush()
+
+    stopped_line_ended = False  # the open prompt line was ended where it was shown
+
+    def say(*a):
+        print(*a, file=stdout)
+
+    def end_token_prompt():  # where getpass prompted: the terminal, opened as getpass opens it (never created)
+        if tty is not None:
+            try:
+                fd = os.open(tty, os.O_RDWR | os.O_NOCTTY)
+            except OSError:  # no controlling terminal: getpass fell back to stderr
+                pass
+            else:
+                try:
+                    os.write(fd, b"\n")
+                    return
+                except OSError:
+                    pass
+                finally:
+                    os.close(fd)
+        print(file=stderr)
+
+    def secret(prompt):  # the token question; getpass with no terminal falls back to stdin (None when closed)
+        nonlocal stopped_line_ended
+        try:
+            return getpass_fn(prompt)
+        except UnicodeError:  # typed bytes that are not text: not a terminal problem (the program's catch-all),
+            end_token_prompt()  # whose line must not follow getpass's prompt, left with no newline
+            raise
+        except (EOFError, KeyboardInterrupt):
+            end_token_prompt()
+            stopped_line_ended = True
+            raise
+        except (OSError, RuntimeError, AttributeError, ValueError) as e:
+            end_token_prompt()
+            raise NoOutput(type(e).__name__) from None
+
+    def ask(prompt):
+        try:
+            return input_fn(prompt)
+        except OSError as e:  # stdout full (the prompt not shown), or stdin unreadable after input() wrote and
+            end_input_prompt()  # flushed its prompt: end that line where it went, so `cannot ask` never follows it
+            raise NoOutput(type(e).__name__) from None  # (Watched and Quiet never raise)
+        except RuntimeError as e:  # input() raises "lost sys.stdout/stdin" before it writes its prompt
+            raise NoOutput(type(e).__name__) from None
+        except UnicodeError:  # typed bytes that are not text, read after the prompt: end its line before the
+            if not echo_ends:  # program's catch-all line goes to stderr
+                end_input_prompt()
+            raise
+
+    try:
+        try:
+            conf = read_env(env_path)
+        except FileNotFoundError:
+            conf = {}
+        except (OSError, UnicodeDecodeError) as e:
+            print(f"cannot read {env_path} ({type(e).__name__}): fix or remove it, then run --setup again",
+                  file=stderr)
+            return 1
+        while True:
+            token = secret("Bot token from @BotFather (not shown): ").strip()
+            if not TOKEN_RE.fullmatch(token):
+                say("That is not a bot token (digits, a colon, then letters, digits, - or _). Paste it again.")
+                continue
+            try:
+                me = call(urlopen, token, "getMe") or {}
+                break
+            except TgError as e:
+                if e.code is None:
+                    say(f"{e}: cannot reach Telegram, check the network, then paste the token again.")
+                else:
+                    say(f"{e}. Check the token (BotFather: /mybots, API Token) and paste it again.")
+        conf["TELEGRAM_BOT_TOKEN"] = token
+        write_env(env_path, conf)
+        bot = me.get("username", "?")
+        say(f"Token OK (bot @{bot}), stored in {env_path}.")
+        say(f"Now say hello to the bot where alerts should go: in a private chat press Start; in a group send "
+            f"/start@{bot}; in a group with topics send it inside the topic.")
+        while True:
+            ask("Press Enter once it is sent... ")
+            try:
+                chats = chats_from(call(urlopen, token, "getUpdates"))
+            except TgError as e:
+                if e.code == 409:
+                    print(f"{e}\nAnother program already reads this bot (a webhook or a listener): "
+                          f"create a separate bot for the monitor.", file=stderr)
+                    return 1
+                say(f"{e}. Press Enter to try again.")
+                continue
+            if chats:
+                break
+            say("No message found yet: send /start to the bot (Telegram keeps messages for 24 hours), then press "
+                "Enter.")
+        for i, (cid, thread, name, kind) in enumerate(chats, 1):
+            say(f"{i}. {name} ({kind}), chat id {cid}" + (f", topic {thread}" if thread else ""))
+        while True:
+            ans = ask(f"Send alerts to which one? [1-{len(chats)}] ").strip()
+            if re.fullmatch(r"[0-9]{1,6}", ans) and 1 <= int(ans) <= len(chats):  # ASCII only: int("²") raises
+                break
+            say("Type one of the numbers above.")
+        cid, thread, name, _ = chats[int(ans) - 1]
+        conf["TELEGRAM_CHAT_ID"] = str(cid)
+        if thread:
+            conf["TELEGRAM_THREAD_ID"] = str(thread)
+        else:
+            conf.pop("TELEGRAM_THREAD_ID", None)
+        write_env(env_path, conf)
+        try:
+            call(urlopen, token, "sendMessage",
+                 message_params(conf, "✅ agent-io-monitor: Telegram works; alerts will come here."))
+        except TgError as e:
+            print(f"{e}\nThe chat is stored; fix the cause and run aim-tg-send --setup again.", file=stderr)
+            return 1
+        say(f"sent (to {name})")
+        say("Point the service at this sender: run `systemctl --user edit agent-io-monitor`, add these two lines,")
+        say("then `systemctl --user restart agent-io-monitor`:")
+        say("[Service]")
+        say(service_line(Path(__file__).resolve()))
+        return 0
+    except (EOFError, KeyboardInterrupt):
+        print(("" if stopped_line_ended else "\n") + "stopped", file=stderr)
+        return 1
+    except NoOutput as e:
+        print(f"cannot ask ({e}): run aim-tg-send --setup again in a terminal", file=stderr)
+        return 1
+    except OSError as e:  # the config folder cannot be written
+        print(f"cannot write {env_path} ({type(e).__name__})", file=stderr)
+        return 1
+
+
+def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr, urlopen=None, env_path=ENV,
+         getpass_fn=getpass.getpass, input_fn=input):
+    urlopen = urlopen or OPENER.open
+    stderr = Quiet(stderr)  # closed or full: dropped, never on stdout, never a different exit code
+    if argv == ["--setup"]:
+        out = Watched(stdout)  # a failed write never stops setup half way; it is reported once the chat is stored
+        # input() on a terminal (stdin and stdout) prompts on stderr and echoes the Enter on the terminal; else
+        # it prompts on stdout. A caller's input function prompts where it writes: stdout.
+        on_tty = input_fn is input and on_terminal(sys.stdin) and on_terminal(sys.stdout)
+        rc = setup(out, stderr, urlopen, env_path, getpass_fn, input_fn,
+                   tty=TTY if getpass_fn is getpass.getpass else None,
+                   input_prompt_to=stderr if on_tty else out, echo_ends=on_tty and on_terminal(sys.stderr))
+        out.flush()
+        if rc == 0 and out.failed:
+            print(f"cannot print the setup output ({out.failed}); the chat is stored in {env_path}: read it or run "
+                  f"--setup again", file=stderr)
+            return 1
+        return rc
+    if argv != ["-"]:
+        print("usage: aim-tg-send -   or   aim-tg-send --setup", file=stderr)
+        return 2
+    text = stdin.read().strip()
+    if not text:
+        print("empty message, nothing sent", file=stderr)
+        return 1
+    return send(text, stderr, urlopen, env_path)
+
+
+def run_as_program():
+    """`main` for a real process: one line, never a traceback, for an error the code did not expect; and an exit code
+    that a closed or full stdout or stderr cannot change (the interpreter's own exit flush would make it 120)."""
+    try:
+        rc = main(sys.argv[1:])  # main wraps its own stderr in Quiet
+    except Exception as e:  # never a traceback: it could quote a token or a URL
+        print(f"aim-tg-send failed: {type(e).__name__}", file=Quiet(sys.stderr))
+        rc = 1
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None:
+                stream.flush()
+        except (OSError, ValueError):
+            os._exit(rc)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(run_as_program())

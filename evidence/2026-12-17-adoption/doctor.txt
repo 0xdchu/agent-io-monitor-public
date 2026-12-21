@@ -1,0 +1,40 @@
+$ python3 -m agent_io_monitor doctor   (Linux container, uid 1000, no systemd, no sender)
+OK   write counters: write_bytes is readable
+OK   ASLR: randomize_va_space=2
+OK   state folder: /tmp/.local/state/agent-io-monitor is writable
+FAIL sender: no AIM_SEND, no cos-tg-send, no notify-send: set AIM_SEND (README, Senders)
+WARN service: systemd not reachable
+OK   agents: none running
+exit 1
+
+$ AIM_SEND=/bin/true python3 -m agent_io_monitor doctor   (with a claude process running)
+OK   write counters: write_bytes is readable
+OK   ASLR: randomize_va_space=2
+OK   state folder: /tmp/.local/state/agent-io-monitor is writable
+OK   sender: /bin/true (AIM_SEND)
+WARN service: systemd not reachable
+OK   agents: claude ×1
+exit 0, 0.14 s
+
+$ AIM_SEND=true python3 -m agent_io_monitor doctor   (a bare name, found on the PATH)
+OK   sender: /usr/bin/true (AIM_SEND)
+
+$ python3 -m agent_io_monitor --help
+usage: python3 -m agent_io_monitor [-h]
+                                   {run,once,report,test-alert,doctor} ...
+
+CLI: run (the service loop), once (measure by hand), report (a day's totals),
+test-alert, doctor (check the setup).
+
+positional arguments:
+  {run,once,report,test-alert,doctor}
+    run                 sample every interval, log, alert (the service)
+    once                measure for some seconds and print a table
+    report              per-agent totals for one day
+    test-alert          send one test message through the sender (see doctor
+                        for which one)
+    doctor              check the setup: counters, ASLR, state folder, sender,
+                        service, agents; sends nothing
+
+options:
+  -h, --help            show this help message and exit

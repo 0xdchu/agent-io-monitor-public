@@ -8,15 +8,20 @@ import re
 import time
 from pathlib import Path
 
-DEFAULT_DIR = Path.home() / ".local" / "state" / "agent-io-monitor"
 SESSIONS = "sessions.json"  # what each session id has held, kept over a restart in the same boot
 MAX_SESSIONS_BYTES = 4 * 1024 * 1024  # the state file is refused unparsed above this (AIM-11): parsing costs about
 # 8 times the file in memory, against MemoryMax=100M; about 135,000 listed processes, 15.6 KB for 779 today
 SAMPLE_RE = re.compile(r"^samples-(\d{4}-\d{2}-\d{2})\.jsonl$")
 
 
+def default_dir(home: Path | str | None = None) -> Path:
+    """<home>/.local/state/agent-io-monitor, the user's home by default; asked when needed, never at import
+    (Path.home() raises RuntimeError when HOME is unset and the user has no password entry)."""
+    return (Path.home() if home is None else Path(home)) / ".local" / "state" / "agent-io-monitor"
+
+
 def state_dir() -> Path:
-    return Path(os.environ.get("AIM_STATE") or DEFAULT_DIR)
+    return Path(os.environ.get("AIM_STATE") or default_dir())
 
 
 class Store:

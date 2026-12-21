@@ -18,7 +18,7 @@ class Monitor:
     def __init__(self, store: Store, snapshot_fn=procfs.snapshot, disk_fn=procfs.disk_written_bytes,
                  send_fn=notify.send, files_fn=procfs.writable_files, evaluator: Evaluator | None = None,
                  limits: dict | None = None, last_pid_fn=None, boot_fn=procfs.boot_id, recheck_fn=None,
-                 ticks_fn=None) -> None:
+                 ticks_fn=None, rank_fn=procfs.rank_files) -> None:
         """last_pid_fn: the kernel's last handed-out pid (procfs.last_pid in the service), so a reused session
         id is noticed; None leaves it out (fake snapshots in tests, where a real counter could hit a fake id).
         boot_fn: this boot's id; what each session id has held is kept over a restart in the same boot.
@@ -27,12 +27,15 @@ class Monitor:
         handed out again during a listing is noticed.
         ticks_fn: the kernel clock tick under way (procfs.boot_ticks in the service), read just before each listing, so
         a process that started before the listing can vouch that its session id was not freed during it.
+        rank_fn(offsets): the files of an alert, most recently modified first (procfs.rank_files on Linux,
+        darwin.rank_files on macOS, which reads the mount table through getfsstat).
         """
         self.store = store
         self.snapshot_fn = snapshot_fn
         self.disk_fn = disk_fn
         self.send_fn = send_fn
         self.files_fn = files_fn
+        self.rank_fn = rank_fn
         self.tracker = Tracker()
         self.evaluator = evaluator
         self.limits = dict(limits or {})  # Evaluator thresholds; tests only, the defaults live in rules.py
@@ -157,10 +160,12 @@ class Monitor:
             self.pid_mark = before
         self._save_sessions()
         prev_t, prev_disk, prev_mono = self.prev_t, self.prev_disk, self.prev_mono
-        self.prev_t, self.prev_disk, self.prev_mono = t, disk, mono
+        # disk None: the whole-disk total could not be read (macOS, before a first good ioreg): this sample logs 0 and
+        # the next known total is measured from the last known one, never from boot
+        self.prev_t, self.prev_disk, self.prev_mono = t, disk if disk is not None else prev_disk, mono
         if prev_t is None:  # baseline
             return
-        disk_delta = disk - prev_disk if disk >= prev_disk else 0
+        disk_delta = disk - prev_disk if disk is not None and prev_disk is not None and disk >= prev_disk else 0
 
         day = local_day(t)
         rows = []
@@ -186,7 +191,7 @@ class Monitor:
                 for pid in pids:
                     for path, pos in self.files_fn(pid):
                         offsets[path] = max(pos, offsets.get(path, 0))
-                files = procfs.rank_files(offsets)
+                files = self.rank_fn(offsets)
                 text = notify.format_rate(alert, info.cwd if info else "?", files)
             else:
                 try:

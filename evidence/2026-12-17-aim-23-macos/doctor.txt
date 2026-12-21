@@ -1,0 +1,8 @@
+$ /usr/bin/python3 -m agent_io_monitor doctor   (round 2)
+OK   write counters: proc_pid_rusage ri_logical_writes is readable
+OK   state folder: ~/.local/state/agent-io-monitor is writable
+OK   sender: ~/Documents/agent-io-monitor/senders/aim-desktop-send (desktop popup (osascript found))
+OK   config files: no *.env in ~/.config/agent-io-monitor is open to group or others
+OK   service: running (launchd)
+OK   agents: claude ×8
+exit=0

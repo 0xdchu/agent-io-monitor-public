@@ -1,0 +1,14 @@
+$ ls -l ~/.config/agent-io-monitor/telegram.env
+-rw-r--r--
+$ python3 -m agent_io_monitor doctor
+OK   write counters: write_bytes is readable
+OK   ASLR: randomize_va_space=2
+OK   state folder: /tmp/home/.local/state/agent-io-monitor is writable
+OK   sender: /bin/true (AIM_SEND)
+WARN config files: open to group or others (secrets): /tmp/home/.config/agent-io-monitor/telegram.env: chmod 600 each
+WARN service: systemd not reachable
+OK   agents: none running
+exit 0
+
+$ chmod 600 ~/.config/agent-io-monitor/telegram.env; python3 -m agent_io_monitor doctor | grep config
+OK   config files: no *.env in /tmp/home/.config/agent-io-monitor is open to group or others

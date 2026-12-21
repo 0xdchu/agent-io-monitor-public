@@ -225,13 +225,14 @@ MAX_STAT_WORKERS = 64
 
 
 def rank_files(offsets: dict[str, int], timeout: float = 2.0, limit: int = 5000, workers: int = 16,
-               mounts: Path | str = "/proc/self/mounts") -> list[str]:
+               mounts="/proc/self/mounts") -> list[str]:
     """Most recently modified first. stat() runs in at most `workers` daemon threads fed from one queue, with
     one shared deadline, so a hung network mount cannot block the monitor; at most MAX_STAT_WORKERS stay alive
     across calls, so retried alerts on a hung mount cannot pile up threads. Files not
     stat'ed in time follow, by largest offset (SQLite writes with pwrite, which leaves the offset at 0, so the
     offset alone would rank its files last). Every file is a candidate up to `limit`; files on network and
-    FUSE mounts are stat'ed last, so a hung mount does not keep local files from being checked."""
+    FUSE mounts are stat'ed last, so a hung mount does not keep local files from being checked. `mounts`: the mount
+    table's path, or a function that returns mount_points' list (macOS has no mount table file)."""
     import queue
     import threading
     import time
@@ -239,7 +240,7 @@ def rank_files(offsets: dict[str, int], timeout: float = 2.0, limit: int = 5000,
     paths = sorted(offsets, key=lambda f: -offsets[f])[:limit]
     mtimes: dict[str, float] = {}
     todo: queue.SimpleQueue = queue.SimpleQueue()
-    table = mount_points(mounts)
+    table = mounts() if callable(mounts) else mount_points(mounts)
     for f in sorted(paths, key=lambda f: _may_hang(f, table)):  # stable: local first, each by offset
         todo.put(f)
     deadline = time.monotonic() + timeout

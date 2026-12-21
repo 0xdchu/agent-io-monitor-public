@@ -1,0 +1,20 @@
+⚠ agent-io-monitor: codex (pid 4242) is writing 3.0 GB/h to disk over the last 15 minutes (750 MB).
+Folder: /home/u/project
+Written by the agent itself: 700 MB; by the processes it started: 50 MB.
+Files open for writing:
+- /home/u/.codex/logs_2.sqlite-wal
+- /home/u/.codex/logs_2.sqlite
+- /home/u/.codex/logs_2.sqlite-shm
+Known Codex bug: TRACE logs written continuously to ~/.codex/logs_*.sqlite (openai/codex#28224, closed 07/2026). Update Codex to 0.145.0 or later; until then, quit Codex when you are not using it.
+Mostly the agent itself: check its logs and caches (log level, files that keep growing).
+At this rate: about 26.3 TB/year, 4.4% of the drive's 600 TBW endurance per year.
+More: python3 -m agent_io_monitor report
+---- a build in a claude session, no AIM_SSD_TBW ----
+⚠ agent-io-monitor: claude (pid 999) is writing 2.4 GB/h to disk over the last 15 minutes (600 MB).
+Folder: /home/u/app
+Written by the agent itself: 30 MB; by the processes it started: 570 MB.
+Files open for writing:
+- /home/u/app/node_modules/.cache/x.pack
+Mostly the processes the agent started (build, install, tests): usually normal, not an agent bug.
+At this rate: about 21.0 TB/year.
+More: python3 -m agent_io_monitor report
