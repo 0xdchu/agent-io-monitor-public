@@ -1509,7 +1509,9 @@ class TelegramRealPathTest(unittest.TestCase):
         p = subprocess.run([sys.executable, str(SENDERS / "aim-tg-send"), "-"], input="disk alert", text=True,
                            capture_output=True, env=env, timeout=60)
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
-        self.assertEqual(seen[0], ("proxy", "CONNECT api.telegram.org:443 HTTP/1.1"))
+        # Python 3.9 opens the tunnel with HTTP/1.0, later versions with HTTP/1.1.
+        self.assertEqual(seen[0][0], "proxy")
+        self.assertIn(seen[0][1], ("CONNECT api.telegram.org:443 HTTP/1.0", "CONNECT api.telegram.org:443 HTTP/1.1"))
         kind, request_line, body = seen[1]
         self.assertEqual(request_line, f"POST /bot{TOKEN}/sendMessage HTTP/1.1")
         fields = dict(urllib.parse.parse_qsl(body.decode()))

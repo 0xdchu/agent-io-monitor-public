@@ -1,7 +1,0 @@
-$ python3 -m agent_io_monitor report
-2026-12-15: 10 samples (0.2 h)
-  hermes             31 MB
-  claude             13 MB
-  codex               2 MB
-  all agents         46 MB  of 972 MB written to disk (4.7%)
-exit=0

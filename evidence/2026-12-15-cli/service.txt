@@ -1,9 +1,0 @@
-$ systemctl --user show agent-io-monitor -p MemoryCurrent -p CPUUsageNSec -p ActiveEnterTimestampMonotonic -p ActiveState -p NRestarts   (10.4 min after install)
-ActiveState=active
-ActiveEnterTimestampMonotonic=1320121890923
-NRestarts=0
-MemoryCurrent=10215424
-CPUUsageNSec=350088000
-$ awk '{print $1}' /proc/uptime
-1320748.37
-=> memory 10.2 MB; CPU 0.35 s over 626.5 s wall = 0.056 %; samples-2026-12-15.jsonl 6892 bytes after 10 min (about 1 MB/day)

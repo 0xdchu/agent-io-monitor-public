@@ -13,8 +13,8 @@ SHARE = 0.8  # a side that wrote at least this share of the window's bytes is na
 
 # (agents it applies to, or None for any; pattern on the file path; line)
 KNOWN_BUGS = (
-    # openai/codex#28224 (closed 2026-07-12; the first fix in 0.143.0, the rest in 0.145.0; see
-    # evidence/2026-12-17-aim-20/codex-28224.txt): TRACE-level logs written continuously into ~/.codex/logs_<n>.sqlite
+    # openai/codex#28224 (closed 2026-07-12; the first fix in 0.143.0, the rest in 0.145.0): TRACE-level logs
+    # written continuously into ~/.codex/logs_<n>.sqlite
     (None, re.compile(r"(^|/)\.codex/logs_[^/]*\.sqlite(-wal|-shm)?$"),
      "Known Codex bug: TRACE logs written continuously to ~/.codex/logs_*.sqlite (openai/codex#28224, closed "
      "07/2026). Update Codex to 0.145.0 or later; until then, quit Codex when you are not using it."),

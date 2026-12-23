@@ -9,8 +9,10 @@ import time
 from pathlib import Path
 
 SESSIONS = "sessions.json"  # what each session id has held, kept over a restart in the same boot
-MAX_SESSIONS_BYTES = 4 * 1024 * 1024  # the state file is refused unparsed above this (AIM-11): parsing costs about
-# 8 times the file in memory, against MemoryMax=100M; about 135,000 listed processes, 15.6 KB for 779 today
+MAX_SESSIONS_BYTES = 1024 * 1024  # the state file is refused unparsed above this (AIM-11, AIM-12): parsing a hand-made
+# file of deep nested lists or one-key objects peaks at about 52 MB at 1 MiB against about 209 MB at 4 MiB (macOS,
+# Python 3.9.6 and 3.15.2), under MemoryMax=100M with the service's own about 25 MB. A real file: 1,020 bytes for 16
+# session ids, about 60 bytes per id, so 1 MiB holds about 17,000 (macOS, 2026-12-22)
 SAMPLE_RE = re.compile(r"^samples-(\d{4}-\d{2}-\d{2})\.jsonl$")
 
 

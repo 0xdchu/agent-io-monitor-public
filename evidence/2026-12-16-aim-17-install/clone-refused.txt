@@ -1,7 +1,0 @@
-$ /tmp/scratch/clone17/install.sh   # a fresh clone of the branch, run from /  (paths masked)
-install.sh: the service already runs <checkout>
-install.sh: to run /tmp/scratch/clone17, use: /tmp/scratch/clone17/install.sh --move
-exit=1
-$ /tmp/scratch/clone17/install.sh --foo
-usage: /tmp/scratch/clone17/install.sh [--move]
-exit=2

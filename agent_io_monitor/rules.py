@@ -1,6 +1,6 @@
 """Alert rules: one session writing too fast, and all agents writing too much in one day.
 
-Changing a default here is an owner decision (CLAUDE.md, Rules).
+Changing a default here is an owner decision; the README lists the defaults.
 """
 from __future__ import annotations
 

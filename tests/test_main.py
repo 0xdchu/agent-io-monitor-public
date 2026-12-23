@@ -61,6 +61,28 @@ class RunLoopTest(unittest.TestCase):
 
 
 class RunWiringTest(unittest.TestCase):
+    def setUp(self):
+        import signal  # cmd_run takes both handlers and sets cli._stopping (AIM-12): give them back after each test
+        self.addCleanup(setattr, cli, "_stopping", cli._stopping)  # runs last: a signal still pending finds it set
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            self.addCleanup(signal.signal, sig, signal.getsignal(sig))
+        cli._stopping = False
+
+    def run_cmd(self, fake, **patches):
+        """cmd_run with a fake monitor; returns what ended it (None, or the BaseException: a KeyboardInterrupt must not
+        end the test run)."""
+        import os
+        from argparse import Namespace
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"AIM_STATE": str(temp_dir(self))}), \
+                mock.patch.object(cli, "Monitor", return_value=fake), mock.patch.object(cli, "log"), \
+                mock.patch.multiple(cli, run_loop=patches.get("run_loop", cli.run_loop)):
+            try:
+                cli.cmd_run(Namespace(interval=60))
+            except BaseException as e:
+                return e
+        return None
+
     def test_run_gives_the_monitor_the_kernel_pid_counter(self):
         import os
         import signal
@@ -116,7 +138,7 @@ class RunWiringTest(unittest.TestCase):
             raise Unhandled
         signal.signal(signal.SIGTERM, guard)
         fake = mock.Mock()
-        fake.step.side_effect = lambda *a: os.kill(os.getpid(), signal.SIGTERM)
+        fake.step.side_effect = lambda *a: signal.raise_signal(signal.SIGTERM)
         with mock.patch.dict(os.environ, {"AIM_STATE": str(temp_dir(self))}), \
                 mock.patch.object(cli, "Monitor", return_value=fake), mock.patch.object(cli, "log"), \
                 self.assertRaises(SystemExit) as end:
@@ -141,16 +163,86 @@ class RunWiringTest(unittest.TestCase):
         finished = []
 
         def save():
-            os.kill(os.getpid(), signal.SIGTERM)
+            signal.raise_signal(signal.SIGTERM)
             finished.append(True)
         fake = mock.Mock()
-        fake.step.side_effect = lambda *a: os.kill(os.getpid(), signal.SIGTERM)
+        fake.step.side_effect = lambda *a: signal.raise_signal(signal.SIGTERM)
         fake.save_on_stop.side_effect = save
         with mock.patch.dict(os.environ, {"AIM_STATE": str(temp_dir(self))}), \
                 mock.patch.object(cli, "Monitor", return_value=fake), mock.patch.object(cli, "log"), \
                 self.assertRaises(SystemExit) as end:
             cli.cmd_run(Namespace(interval=60))
         self.assertEqual((finished, end.exception.code), ([True], 0))
+
+    def test_sigint_and_sigterm_pending_together_still_save_once(self):
+        # (raise_signal, not os.kill: it goes to this thread, so no other thread of the test run can take the signal)
+        # AIM-12 review MAJOR 1: both signals are blocked, sent, then unblocked inside the loop; CPython runs the SIGINT
+        # handler first and SIGTERM is still pending when the finally starts: the save must still happen, once
+        import signal
+        from unittest import mock
+
+        def loop(m, interval):
+            both = {signal.SIGINT, signal.SIGTERM}
+            old = signal.pthread_sigmask(signal.SIG_BLOCK, both)
+            signal.raise_signal(signal.SIGINT)
+            signal.raise_signal(signal.SIGTERM)
+            signal.pthread_sigmask(signal.SIG_SETMASK, old)
+        fake = mock.Mock()
+        ended = self.run_cmd(fake, run_loop=loop)
+        fake.save_on_stop.assert_called_once_with()
+        self.assertIsInstance(ended, (KeyboardInterrupt, SystemExit))  # which one depends on the order: either is fine
+
+    def test_sigint_then_sigterm_during_the_save_after_sigterm_ended_the_loop(self):
+        # AIM-12: SIGTERM ends the loop (exit 0); SIGINT and SIGTERM during the save must not cut it short
+        import signal
+        from unittest import mock
+        finished = []
+
+        def save():
+            signal.raise_signal(signal.SIGINT)
+            signal.raise_signal(signal.SIGTERM)
+            finished.append(True)
+        fake = mock.Mock()
+        fake.step.side_effect = lambda *a: signal.raise_signal(signal.SIGTERM)
+        fake.save_on_stop.side_effect = save
+        ended = self.run_cmd(fake)
+        self.assertEqual(finished, [True])
+        fake.save_on_stop.assert_called_once_with()
+        self.assertIsInstance(ended, SystemExit)
+        self.assertEqual(ended.code, 0)
+
+    def test_sigterm_during_the_save_after_sigint_ended_the_loop(self):
+        # AIM-12: SIGINT ends the loop (KeyboardInterrupt); a SIGTERM during the save must not cut it short
+        import signal
+        from unittest import mock
+        finished = []
+
+        def save():
+            signal.raise_signal(signal.SIGTERM)
+            finished.append(True)
+        fake = mock.Mock()
+        fake.step.side_effect = lambda *a: signal.raise_signal(signal.SIGINT)
+        fake.save_on_stop.side_effect = save
+        ended = self.run_cmd(fake)
+        self.assertEqual(finished, [True])
+        fake.save_on_stop.assert_called_once_with()
+        self.assertIsInstance(ended, KeyboardInterrupt)
+
+    def test_sigterm_during_the_save_after_an_error_in_the_loop(self):
+        # AIM-12: an exit that is not a signal (run_loop raises) sets the flag in the finally: the save is not cut short
+        import signal
+        from unittest import mock
+        finished = []
+
+        def save():
+            signal.raise_signal(signal.SIGTERM)
+            finished.append(True)
+        fake = mock.Mock()
+        fake.save_on_stop.side_effect = save
+        ended = self.run_cmd(fake, run_loop=mock.Mock(side_effect=RuntimeError("boom")))
+        self.assertEqual(finished, [True])
+        fake.save_on_stop.assert_called_once_with()
+        self.assertIsInstance(ended, RuntimeError)
 
     def test_sigterm_inside_a_real_step_saves_the_last_whole_listing(self):
         # AIM-11: a real Monitor and Tracker; SIGTERM arrives while the second sample is being assigned, so the
@@ -183,7 +275,7 @@ class RunWiringTest(unittest.TestCase):
         def cut(*a):
             calls.append(1)
             if len(calls) == 2:
-                os.kill(os.getpid(), signal.SIGTERM)
+                signal.raise_signal(signal.SIGTERM)
             return spread(*a)
         m.tracker._spread = cut
         with mock.patch.dict(os.environ, {"AIM_STATE": str(d)}), mock.patch.object(cli, "Monitor", return_value=m), \
@@ -193,29 +285,35 @@ class RunWiringTest(unittest.TestCase):
         saved = json.loads((d / "sessions.json").read_text())
         self.assertEqual(([pid for pid, _, _ in saved["listed"]], end.exception.code), ([1, 2], 0))
 
-    def test_the_stop_handler_ignores_sigterm_before_it_ends_the_loop(self):
-        # review 1 MINOR 2: a second SIGTERM between the handler and the save must find SIGTERM already ignored
+    def test_the_stop_handler_ends_the_loop_once_and_then_returns(self):
+        # AIM-11, AIM-12: the first call raises (SIGTERM: SystemExit 0, SIGINT: KeyboardInterrupt); a later call of
+        # either signal returns None, and a real SIGTERM then does not interrupt anything
+        import os
         import signal
-        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
         signal.signal(signal.SIGTERM, cli._stop)
-        with self.assertRaises(SystemExit) as end:
-            cli._stop(signal.SIGTERM, None)
-        self.assertEqual((signal.getsignal(signal.SIGTERM), end.exception.code), (signal.SIG_IGN, 0))
+        for sig, error in ((signal.SIGTERM, SystemExit), (signal.SIGINT, KeyboardInterrupt)):
+            with self.subTest(first=sig):
+                cli._stopping = False
+                with self.assertRaises(error) as end:
+                    cli._stop(sig, None)
+                if error is SystemExit:
+                    self.assertEqual(end.exception.code, 0)
+                self.assertIsNone(cli._stop(signal.SIGTERM, None))
+                self.assertIsNone(cli._stop(signal.SIGINT, None))
+                signal.raise_signal(signal.SIGTERM)  # the installed handler returns: no exception here
 
     def test_any_other_exit_from_the_loop_still_saves(self):
         import os
         import signal
         from argparse import Namespace
         from unittest import mock
-        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
         fake, during = mock.Mock(), []
-        fake.save_on_stop.side_effect = lambda: during.append(signal.getsignal(signal.SIGTERM))
+        fake.save_on_stop.side_effect = lambda: during.append(cli._stopping)
         with mock.patch.dict(os.environ, {"AIM_STATE": str(temp_dir(self))}), \
                 mock.patch.object(cli, "Monitor", return_value=fake), mock.patch.object(cli, "log"), \
                 mock.patch.object(cli, "run_loop", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             cli.cmd_run(Namespace(interval=60))
-        self.assertEqual(during, [signal.SIG_IGN])  # nothing cuts this save short either
-
+        self.assertEqual(during, [True])  # the flag is set before the save: a signal then does not cut it short
 
 
 def make_0644(path: bytes) -> bool:

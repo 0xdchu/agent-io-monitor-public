@@ -23,6 +23,15 @@ home = Path(os.environ["HOME"])
 args = sys.argv[1:]
 with open(home / "systemctl.log", "a") as f:
     f.write(" ".join(args) + "\n")
+unit = home / ".config/systemd/user/agent-io-monitor.service"
+if args == ["--user", "daemon-reload"]:  # what systemd loads: the unit file as it is at this reload (AIM-18)
+    with open(home / "reloads.log", "a") as f:
+        f.write((unit.read_text() if unit.exists() else "MISSING") + "\x00")
+    n = (home / "reloads.log").read_text().count("\x00")
+    if (home / "fail-second-reload").exists() and n >= 2 or (home / "fail-first-reload").exists() and n == 1:
+        sys.exit(1)
+    if (home / "kill-at-reload").exists():  # the script is killed while systemd reloads
+        os.kill(os.getppid(), 15)
 if "show" not in args:
     sys.exit(0)
 props = [args[i + 1] for i, a in enumerate(args) if a == "-p"]
@@ -38,7 +47,6 @@ after = home / "show-after-reload"
 if after.exists() and "--user daemon-reload" in (home / "systemctl.log").read_text().splitlines():
     sys.stdout.write(after.read_text())
     sys.exit(0)
-unit = home / ".config/systemd/user/agent-io-monitor.service"
 values = {"LoadState": "not-found", "NeedDaemonReload": "no", "WorkingDirectory": "", "DropInPaths": ""}
 if unit.exists():
     values["LoadState"] = "loaded"
@@ -53,6 +61,24 @@ if unit.exists():
 for p in props:
     print(f"{p}={values[p]}")
 '''
+
+
+class OtherSystemTest(unittest.TestCase):
+    def test_another_system_is_refused_before_anything_is_written(self):
+        root = temp_dir(self)
+        home, bin_ = root / "home", root / "bin"
+        home.mkdir()
+        bin_.mkdir()
+        (bin_ / "uname").write_text("#!/bin/sh\necho Darwin\n")
+        (bin_ / "systemctl").write_text('#!/bin/sh\necho "$@" >> "$HOME/systemctl.log"\n')
+        for f in ("uname", "systemctl"):
+            (bin_ / f).chmod(0o755)
+        env = dict(os.environ, HOME=str(home), PATH=f"{bin_}:{os.environ['PATH']}")
+        r = subprocess.run(["bash", str(REPO / "install.sh")], cwd="/", env=env, capture_output=True, text=True,
+                           timeout=30)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("on macOS run ./install-macos.sh", r.stderr)
+        self.assertEqual(sorted(p.name for p in home.iterdir()), [])  # no systemctl call, no ~/.config
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "install.sh is the systemd installer (Linux)")
@@ -97,6 +123,14 @@ class InstallTest(unittest.TestCase):
         p = (home or self.home) / "systemctl.log"
         return p.read_text().splitlines() if p.exists() else []
 
+    def reloads(self, home=None):
+        """The unit file at each daemon-reload, in order ("MISSING" when there was none)."""
+        p = (home or self.home) / "reloads.log"
+        return p.read_text().split("\x00")[:-1] if p.exists() else []
+
+    def unit_folder(self, home=None):
+        return sorted(p.name for p in self.unit(home).parent.iterdir())
+
     def restarted(self, home=None):
         return any(l.startswith("--user restart") for l in self.log(home))
 
@@ -128,6 +162,7 @@ class InstallTest(unittest.TestCase):
         c = self.checkout(self.root / "a" / "agent-io-monitor")
         self.assertInstalled(self.run_install(c), c)
         self.assertInstalled(self.run_install(c), c)
+        self.assertEqual(self.unit_folder(), [UNIT])  # AIM-18: the copy of the previous unit is removed
 
     def test_a_folder_named_with_percent_h_installs_twice(self):
         c = self.checkout(self.root / "100%hot" / "agent-io-monitor")
@@ -172,14 +207,116 @@ class InstallTest(unittest.TestCase):
         d.mkdir()
         (d / "override.conf").write_text(f"[Service]\nWorkingDirectory={a}\n")
         b = self.checkout(self.root / "b" / "agent-io-monitor")
+        before = self.unit().read_text()
         (self.home / "systemctl.log").unlink()
+        (self.home / "reloads.log").unlink()
         r = self.run_install(b, "--move")
-        self.assertRefused(r, 1, "drop-in", str(a), str(d / "override.conf"))
+        self.assertRefused(r, 1, "drop-in", str(a), str(d / "override.conf"), "previous unit file was put back")
+        # AIM-18: the unit for a is back on disk and loaded again; nothing else is left in the folder
+        self.assertEqual(self.unit().read_text(), before)
+        self.assertEqual(len(self.reloads()), 2)
+        self.assertIn(f"WorkingDirectory={b}", self.reloads()[0])
+        self.assertEqual(self.reloads()[1], before)
+        self.assertEqual(self.unit_folder(), [UNIT, UNIT + ".d"])
 
     def test_no_folder_named_after_the_reload_stops_before_the_restart(self):
+        # AIM-18: a first install that fails the check removes the new unit file and reloads without it
         c = self.checkout(self.root / "a" / "agent-io-monitor")
         (self.home / "show-after-reload").write_text("WorkingDirectory=\n")
-        self.assertRefused(self.run_install(c), 1, "names no folder")
+        self.assertRefused(self.run_install(c), 1, "names no folder", "new unit file was removed")
+        self.assertFalse(self.unit().exists())
+        self.assertEqual(len(self.reloads()), 2)
+        self.assertEqual(self.reloads()[1], "MISSING")
+        self.assertEqual(self.unit_folder(), [])
+
+    def drop_in_pins_a_then_move_to_b(self):
+        """A unit for a, a drop-in that pins a, then ./install.sh --move from b: the check after the reload fails."""
+        a = self.checkout(self.root / "a" / "agent-io-monitor")
+        self.assertInstalled(self.run_install(a), a)
+        d = Path(str(self.unit()) + ".d")
+        d.mkdir()
+        (d / "override.conf").write_text(f"[Service]\nWorkingDirectory={a}\n")
+        for log in ("systemctl.log", "reloads.log"):  # only what the --move run does
+            (self.home / log).unlink()
+        return a, self.checkout(self.root / "b" / "agent-io-monitor")
+
+    def test_a_copy_that_cannot_be_put_back_is_kept_and_named(self):
+        # AIM-18 review: a failed put-back must not delete the only copy of the previous unit
+        import shutil
+        a, b = self.drop_in_pins_a_then_move_to_b()
+        before = self.unit().read_text()
+        mv = self.bin / "mv"
+        mv.write_text(f'#!/bin/sh\ncase "$*" in *.prev.*) echo "mv: simulated failure" >&2; exit 1;; esac\n'
+                      f'exec {shutil.which("mv")} "$@"\n')
+        mv.chmod(0o755)
+        r = self.run_install(b, "--move")
+        self.assertRefused(r, 1, "could not be put back", "kept in", "drop-ins:")
+        kept = [f for f in self.unit().parent.iterdir() if ".prev." in f.name]
+        self.assertEqual(len(kept), 1)
+        self.assertIn(str(kept[0]), r.stderr)
+        self.assertEqual(kept[0].read_text(), before)
+
+    def test_a_failed_second_reload_still_names_the_drop_ins(self):
+        # AIM-18 review: the reload after the put-back fails; the unit is back and every line is still printed
+        a, b = self.drop_in_pins_a_then_move_to_b()
+        before = self.unit().read_text()
+        (self.home / "fail-second-reload").write_text("")
+        r = self.run_install(b, "--move")
+        self.assertRefused(r, 1, "previous unit file was put back", "daemon-reload failed", "drop-ins:")
+        self.assertEqual(self.unit().read_text(), before)
+
+    def test_a_failed_first_reload_puts_the_previous_unit_back(self):
+        # AIM-18 review 2: the reload of the new unit fails; the previous unit comes back and is loaded again
+        a, b = self.drop_in_pins_a_then_move_to_b()
+        before = self.unit().read_text()
+        (self.home / "fail-first-reload").write_text("")
+        r = self.run_install(b, "--move")
+        self.assertRefused(r, 1, "daemon-reload failed with the new unit file", "previous unit file was put back")
+        self.assertEqual(self.unit().read_text(), before)
+        self.assertEqual(self.reloads()[-1], before)
+        self.assertEqual(self.unit_folder(), [UNIT, UNIT + ".d"])
+
+    def test_a_script_killed_during_the_reload_keeps_the_new_unit_and_leaves_no_copy(self):
+        # the intent's "killed between the write and the check": the exit trap removes the copy, as today
+        a, b = self.drop_in_pins_a_then_move_to_b()
+        (self.home / "kill-at-reload").write_text("")
+        r = self.run_install(b, "--move")
+        self.assertEqual(r.returncode, -15, r.stderr)
+        self.assertEqual(self.working_dir_line(), [f"WorkingDirectory={b}"])
+        self.assertEqual(self.unit_folder(), [UNIT, UNIT + ".d"])
+        self.assertFalse(self.restarted())
+
+    def test_a_symlinked_unit_is_put_back_as_the_link(self):
+        # AIM-18 review: a unit made by `systemctl --user link` comes back as the same link, its target untouched
+        a = self.checkout(self.root / "a" / "agent-io-monitor")
+        target = self.root / "linked" / UNIT
+        target.parent.mkdir()
+        target.write_text(f"[Service]\nWorkingDirectory={a}\n")
+        self.unit().parent.mkdir(parents=True)
+        self.unit().symlink_to(target)
+        d = Path(str(self.unit()) + ".d")
+        d.mkdir()
+        (d / "override.conf").write_text(f"[Service]\nWorkingDirectory={a}\n")
+        b = self.checkout(self.root / "b" / "agent-io-monitor")
+        r = self.run_install(b, "--move")
+        self.assertRefused(r, 1, "previous unit file was put back")
+        self.assertTrue(self.unit().is_symlink())
+        self.assertEqual(os.readlink(self.unit()), str(target))
+        self.assertEqual(target.read_text(), f"[Service]\nWorkingDirectory={a}\n")
+        self.assertEqual(self.unit_folder(), [UNIT, UNIT + ".d"])
+
+    def test_no_folder_named_after_the_reload_puts_the_previous_unit_back(self):
+        # AIM-18: the previous unit file comes back byte for byte, mode included, and is loaded again
+        c = self.checkout(self.root / "a" / "agent-io-monitor")
+        before = f"[Service]\nWorkingDirectory={c}\n# hand-made\n"
+        self.write_unit(before)
+        self.unit().chmod(0o640)
+        (self.home / "show-after-reload").write_text("WorkingDirectory=\n")
+        self.assertRefused(self.run_install(c), 1, "names no folder", "previous unit file was put back")
+        self.assertEqual(self.unit().read_text(), before)
+        self.assertEqual(stat.S_IMODE(self.unit().stat().st_mode), 0o640)
+        self.assertEqual(self.reloads()[-1], before)
+        self.assertEqual(self.unit_folder(), [UNIT])
 
     def test_an_old_percent_h_unit_counts_as_the_same_folder_with_an_ampersand_in_home(self):
         home = self.root / "h&me"
@@ -245,16 +382,18 @@ class InstallTest(unittest.TestCase):
 
     # refused names and arguments
     def test_folder_names_systemd_would_misread_are_refused(self):
-        for name in ("ends in space ", "ends in tab\t", "back\\slash", "new\nline"):
+        for i, name in enumerate(("ends in space ", "ends in tab\t", "back\\slash", "new\nline")):
             with self.subTest(name=name):
+                home = self.root / f"home-{i}"  # AIM-18: each subtest alone shows whether its name is refused
+                home.mkdir()
                 c = self.checkout(self.root / name / "x")
                 c2 = c.parent  # the checkout folder itself carries the name
                 for p in c.iterdir():
                     p.rename(c2 / p.name)
                 c.rmdir()
-                r = self.run_install(c2)
-                self.assertRefused(r, 2, "folder name")
-                self.assertFalse(self.unit().exists())
+                r = self.run_install(c2, home=home)
+                self.assertRefused(r, 2, "folder name", home=home)
+                self.assertFalse(self.unit(home).exists())
 
     def test_bad_arguments_and_not_a_checkout_exit_2(self):
         c = self.checkout(self.root / "a" / "agent-io-monitor")

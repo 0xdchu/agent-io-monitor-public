@@ -708,6 +708,76 @@ class RestartListingTest(unittest.TestCase):
             m.save_on_stop()
         self.assertEqual((sorted(self.state()), log.call_count), (["boot", "listed", "seen"], 0))
 
+    # AIM-12: a state whose seen alone is over the cap is trimmed to the lowest-numbered ids that fit
+    IDS = [100, 9, 2000, 10, 2, 11, 1000]  # numeric order 2, 9, 10, 11, 100, 1000, 2000; string order differs
+
+    def over_cap_monitor(self, listed=None):
+        m = self.monitor()
+        m.boot = "boot-a"
+        m.tracker.restore({sid: {("codex", sid + 1, 1000 + sid)} for sid in self.IDS}, listed)
+        return m
+
+    @staticmethod
+    def encoded_with(m, k):
+        """Bytes of the state holding only the k lowest-numbered ids."""
+        full = m._session_data()
+        keep = sorted(full["seen"], key=int)[:k]
+        return len(Store.encode_sessions({"boot": full["boot"], "seen": {sid: full["seen"][sid] for sid in keep}}))
+
+    def assert_trimmed_to(self, m, cap, k):
+        raw = (self.dir / "sessions.json").read_bytes()
+        self.assertLessEqual(len(raw), cap)
+        data = Store(self.dir).load_sessions()  # what the next start reads, with the cap still patched
+        self.assertEqual(list(data["seen"]), [str(sid) for sid in sorted(self.IDS)[:k]])
+        self.assertGreater(self.encoded_with(m, k + 1), cap)  # as many as fit: the next id would not
+
+    def test_the_minute_save_over_the_cap_keeps_the_lowest_ids_that_fit(self):
+        m = self.over_cap_monitor()
+        for k in (3, 5):
+            for cap, kept in ((self.encoded_with(m, k), k), (self.encoded_with(m, k) - 1, k - 1)):
+                with self.subTest(cap=cap, kept=kept):
+                    m.saved = None
+                    with mock.patch.object(store_mod, "MAX_SESSIONS_BYTES", cap), \
+                            mock.patch("agent_io_monitor.service.log"):
+                        m._save_sessions()
+                        self.assert_trimmed_to(m, cap, kept)
+
+    def test_the_stop_save_over_the_cap_drops_the_listing_then_trims_the_ids(self):
+        m = self.over_cap_monitor(listed=[[5, 1000, 2], [6, 1000, 9]])
+        cap = self.encoded_with(m, 4)
+        with mock.patch.object(store_mod, "MAX_SESSIONS_BYTES", cap), \
+                mock.patch("agent_io_monitor.service.log") as log:
+            m.save_on_stop()
+            self.assert_trimmed_to(m, cap, 4)
+            self.assertNotIn("listed", json.loads((self.dir / "sessions.json").read_text()))
+        lines = [c.args[0] for c in log.call_args_list]
+        self.assertEqual(len(lines), 2)
+        self.assertIn("saved without it", lines[0])
+        self.assertEqual(lines[1], f"session state over {cap} bytes: saved 4 of 7 session ids")
+
+    def test_the_trim_is_logged_once_in_a_run(self):
+        m = self.over_cap_monitor()
+        cap = self.encoded_with(m, 3)
+        with mock.patch.object(store_mod, "MAX_SESSIONS_BYTES", cap), \
+                mock.patch("agent_io_monitor.service.log") as log:
+            m._save_sessions()
+            self.assertEqual([c.args[0] for c in log.call_args_list],
+                             [f"session state over {cap} bytes: saved 3 of 7 session ids"])
+            m.tracker.restore({sid: {("codex", sid + 1, 1000 + sid)} for sid in self.IDS + [3000]})  # still over
+            m._save_sessions()
+            self.assertEqual(log.call_count, 1)
+            self.assert_trimmed_to(m, cap, 3)
+
+    def test_a_state_that_stays_over_the_cap_is_not_written_again(self):
+        m = self.over_cap_monitor()
+        cap = self.encoded_with(m, 3)
+        with mock.patch.object(store_mod, "MAX_SESSIONS_BYTES", cap), mock.patch("agent_io_monitor.service.log"), \
+                mock.patch.object(Store, "save_sessions", autospec=True, side_effect=Store.save_sessions) as save:
+            for _ in range(3):
+                m._save_sessions()
+            self.assertEqual(save.call_count, 1)
+            self.assert_trimmed_to(m, cap, 3)
+
     def test_a_failed_save_at_stop_is_logged_once_and_does_not_raise(self):
         m, _, _ = self.before_the_stop()
         with mock.patch.object(Store, "save_sessions", side_effect=OSError("disk full")), \

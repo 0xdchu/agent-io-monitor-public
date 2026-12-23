@@ -77,17 +77,32 @@ def cmd_run(args) -> int:
                 "counted twice")
     except OSError:
         pass
+    global _stopping
+    _stopping = False
     signal.signal(signal.SIGTERM, _stop)  # systemctl stop and restart: end the loop, then save (AIM-10)
+    signal.signal(signal.SIGINT, _stop)
     try:
         run_loop(m, args.interval)
     finally:
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # also after any other exit (Ctrl-C): no SIGTERM during the save
+        # After any exit, a later signal must not cut the save short (AIM-11, AIM-12). Known window: after a non-signal
+        # exit (an exception from run_loop), a first signal whose handler runs before this statement still raises.
+        _stopping = True
         m.save_on_stop()
 
 
+_stopping = False  # set by the first stop signal and by the exit of cmd_run's loop (AIM-12)
+
+
 def _stop(signum, frame) -> None:
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)  # its first line: a second SIGTERM must not skip the save (AIM-11)
-    raise SystemExit(0)
+    """The one handler for SIGTERM and SIGINT. The first call ends the loop; any later call returns, so the save
+    that follows is not cut short (AIM-11, AIM-12). No signal.signal() here: CPython runs pending handlers inside it."""
+    global _stopping
+    if _stopping:
+        return
+    _stopping = True
+    if signum == signal.SIGINT:
+        raise KeyboardInterrupt  # as Python's default handler does
+    raise SystemExit(0)  # systemd counts a clean stop only on exit 0
 
 
 def cmd_once(args) -> int:

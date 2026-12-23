@@ -53,6 +53,7 @@ class Monitor:
         self.loaded = False
         self.saved: dict | None = None
         self.save_failing = False
+        self.trim_logged = False
         self.pid_warned = False
 
     def _load_sessions(self) -> None:
@@ -100,9 +101,31 @@ class Monitor:
             else:  # the next start would refuse the whole file: keep the history, lose the rule (AIM-11)
                 log(f"the last listing would take the session state over {store.MAX_SESSIONS_BYTES} bytes: "
                     "saved without it")
-            self.store.save_sessions(data)
+            self.store.save_sessions(self._fit(data))
         except Exception as e:
             log(f"cannot save the session state at stop: {type(e).__name__}: {e}")
+
+    def _fit(self, data: dict) -> dict:
+        """What is written: data, or with seen cut to the lowest-numbered ids that fit MAX_SESSIONS_BYTES (AIM-12)."""
+        cap = store.MAX_SESSIONS_BYTES
+        if len(Store.encode_sessions(data)) <= cap:
+            return data
+        ids = sorted(data["seen"], key=int)
+        room = cap - len(Store.encode_sessions({**data, "seen": {}}))
+        kept, used = 0, -1  # -1: the first piece has no comma before it
+        for sid in ids:
+            piece = len(Store.encode_sessions({sid: data["seen"][sid]})) - 2  # without the braces
+            if used + 1 + piece > room:
+                break
+            kept, used = kept + 1, used + 1 + piece
+        out = {**data, "seen": {sid: data["seen"][sid] for sid in ids[:kept]}}
+        while kept and len(Store.encode_sessions(out)) > cap:  # must not happen: never write an over-cap file
+            kept -= 1
+            out["seen"] = {sid: data["seen"][sid] for sid in ids[:kept]}
+        if not self.trim_logged:
+            self.trim_logged = True
+            log(f"session state over {cap} bytes: saved {kept} of {len(ids)} session ids")
+        return out
 
     def _save_sessions(self) -> None:
         if self.boot is None:
@@ -111,7 +134,7 @@ class Monitor:
         if data == self.saved:
             return
         try:
-            self.store.save_sessions(data)
+            self.store.save_sessions(self._fit(data))
         except Exception as e:
             if not self.save_failing:
                 log(f"cannot save the session state: {type(e).__name__}: {e}")

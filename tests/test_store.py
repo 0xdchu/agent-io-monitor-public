@@ -134,16 +134,16 @@ class SessionStateStoreTest(unittest.TestCase):
         text = '{"boot": "b", "seen": {}, "listed": [[1, 2, 3]]}'
         (self.dir / "sessions.json").write_text(text + " " * (size - len(text)))
 
-    def test_state_file_cap_is_four_mebibytes(self):
-        self.assertEqual(store_mod.MAX_SESSIONS_BYTES, 4 * 1024 * 1024)
+    def test_state_file_cap_is_one_mebibyte(self):
+        self.assertEqual(store_mod.MAX_SESSIONS_BYTES, 1024 * 1024)
 
     def test_a_state_file_at_the_cap_loads(self):
-        self.write_padded(4 * 1024 * 1024)
+        self.write_padded(1024 * 1024)
         self.assertEqual(self.s.load_sessions()["listed"], [[1, 2, 3]])
 
     def test_a_state_file_over_the_cap_is_refused_unparsed(self):
         # AIM-11: parsing costs about 8 times the file in memory; a file over the cap must not reach json.loads
-        self.write_padded(4 * 1024 * 1024 + 1)
+        self.write_padded(1024 * 1024 + 1)
         with mock.patch.object(store_mod.json, "loads", side_effect=AssertionError("parsed")), \
                 self.assertRaises(ValueError):
             self.s.load_sessions()
@@ -165,13 +165,13 @@ class SessionStateStoreTest(unittest.TestCase):
         with mock.patch.object(store_mod, "open", lambda *a, **kw: Huge(), create=True), \
                 self.assertRaises(ValueError):
             self.s.load_sessions()
-        self.assertEqual(asked, [4 * 1024 * 1024 + 1])
+        self.assertEqual(asked, [1024 * 1024 + 1])
 
     def test_a_long_last_listing_under_the_cap_loads(self):
-        # the byte cap replaces the entry cap: 100,000 entries (about 3 MB) are fine
+        # the byte cap replaces the entry cap: 30,000 entries (about 0.9 MB) are fine
         self.s.save_sessions({"boot": "b", "seen": {}, "listed": [[4_000_000 + i, 9_999_999_999, 4_000_000 + i]
-                                                                  for i in range(100_000)]})
-        self.assertEqual(len(self.s.load_sessions()["listed"]), 100_000)
+                                                                  for i in range(30_000)]})
+        self.assertEqual(len(self.s.load_sessions()["listed"]), 30_000)
 
     def test_encoded_session_state_is_what_is_written(self):
         data = {"boot": "b", "seen": {"2": [["codex", 2, 1000]]}, "listed": [[2, 1000, 2]]}

@@ -72,6 +72,7 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(snap[(200, 1400)].threads, ((200, 50),))  # every process's threads are read
         self.assertNotIn("SECRET-TOKEN", repr(snap))
 
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "chmod 0 hides nothing from root")
     def test_vanished_process_is_skipped_and_hidden_threads_read_none(self):
         make_proc(self.root, 100, 1, "claude", ["claude"], 1, {100: 1})
         d = make_proc(self.root, 300, 1, "codex", ["codex"], 1, {300: 1, 301: 7})
@@ -92,6 +93,7 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(p.cwd, "/home/u/r\ufffdepo")
         procfs.writable_files(100, self.root)[0][0].encode("utf-8")
 
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "chmod 0 hides nothing from root")
     def test_zombie_is_listed_with_hidden_threads(self):
         d = make_proc(self.root, 300, 100, "rustc", ["rustc"], 1, {300: 1})
         (d / "stat").write_text("300 (rustc) Z 100 " + " ".join(["0"] * 17 + ["2100"] + ["0"] * 20) + "\n")
