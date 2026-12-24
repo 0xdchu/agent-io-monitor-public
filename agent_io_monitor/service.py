@@ -14,11 +14,14 @@ def log(msg: str) -> None:
     print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}", file=sys.stderr, flush=True)
 
 
+DRIVE_EVERY_S = 3600
+
+
 class Monitor:
     def __init__(self, store: Store, snapshot_fn=procfs.snapshot, disk_fn=procfs.disk_written_bytes,
                  send_fn=notify.send, files_fn=procfs.writable_files, evaluator: Evaluator | None = None,
                  limits: dict | None = None, last_pid_fn=None, boot_fn=procfs.boot_id, recheck_fn=None,
-                 ticks_fn=None, rank_fn=procfs.rank_files) -> None:
+                 ticks_fn=None, rank_fn=procfs.rank_files, drive_fn=None) -> None:
         """last_pid_fn: the kernel's last handed-out pid (procfs.last_pid in the service), so a reused session
         id is noticed; None leaves it out (fake snapshots in tests, where a real counter could hit a fake id).
         boot_fn: this boot's id; what each session id has held is kept over a restart in the same boot.
@@ -29,6 +32,9 @@ class Monitor:
         a process that started before the listing can vouch that its session id was not freed during it.
         rank_fn(offsets): the files of an alert, most recently modified first (procfs.rank_files on Linux,
         darwin.rank_files on macOS, which reads the mount table through getfsstat).
+        drive_fn(): the drive's SMART line for alerts, or None (smart.alert_line in the service, AIM-28); read at most
+        once every DRIVE_EVERY_S on the steady clock, so a send that fails and retries each minute does not run
+        smartctl each minute. None leaves the line out.
         """
         self.store = store
         self.snapshot_fn = snapshot_fn
@@ -36,6 +42,9 @@ class Monitor:
         self.send_fn = send_fn
         self.files_fn = files_fn
         self.rank_fn = rank_fn
+        self.drive_fn = drive_fn
+        self.drive_at: float | None = None
+        self.drive: str | None = None
         self.tracker = Tracker()
         self.evaluator = evaluator
         self.limits = dict(limits or {})  # Evaluator thresholds; tests only, the defaults live in rules.py
@@ -55,6 +64,18 @@ class Monitor:
         self.save_failing = False
         self.trim_logged = False
         self.pid_warned = False
+
+    def _drive_line(self, mono: float) -> str | None:
+        if self.drive_fn is None:
+            return None
+        if self.drive_at is None or not 0 <= mono - self.drive_at < DRIVE_EVERY_S:
+            try:
+                self.drive = self.drive_fn()
+            except Exception as e:  # never cost the alert itself
+                log(f"cannot read the drive's SMART figures: {type(e).__name__}")
+                self.drive = None
+            self.drive_at = mono
+        return self.drive
 
     def _load_sessions(self) -> None:
         """On the first step: take back what each session id had held, when it was saved in this boot."""
@@ -215,7 +236,7 @@ class Monitor:
                     for path, pos in self.files_fn(pid):
                         offsets[path] = max(pos, offsets.get(path, 0))
                 files = self.rank_fn(offsets)
-                text = notify.format_rate(alert, info.cwd if info else "?", files)
+                text = notify.format_rate(alert, info.cwd if info else "?", files, drive=self._drive_line(mono))
             else:
                 try:
                     rep = self.store.report(alert.day)
@@ -223,7 +244,7 @@ class Monitor:
                     rep = None
                 agents = rep["agents"] if rep else per_agent  # the log also covers time before a restart
                 top = sorted(agents.items(), key=lambda x: -x[1])
-                text = notify.format_daily(alert, alert.day, top, evaluator.daily_limit)
+                text = notify.format_daily(alert, alert.day, top, evaluator.daily_limit, drive=self._drive_line(mono))
             ok, err = self.send_fn(text)
             if ok:
                 evaluator.mark_sent(alert, t)

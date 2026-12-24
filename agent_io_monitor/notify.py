@@ -47,7 +47,7 @@ def human(n: float) -> str:
     return f"{n / 1e6:.0f} MB"
 
 
-def format_rate(a: Alert, cwd: str, files: list[str], env=None) -> str:
+def format_rate(a: Alert, cwd: str, files: list[str], env=None, drive: str | None = None) -> str:
     agent, pid, _ = a.key
     lines = [
         f"⚠ agent-io-monitor: {agent} (pid {pid}) is writing {a.rate_bph / 1e9:.1f} GB/h to disk "
@@ -63,14 +63,19 @@ def format_rate(a: Alert, cwd: str, files: list[str], env=None) -> str:
             lines.append(f"- … and {len(files) - MAX_FILES} more")
     tbw = hints.tbw_from(os.environ if env is None else env)
     lines += hints.lines(agent, files, a.self_bytes, a.children_bytes, a.rate_bph, tbw)
+    if drive:
+        lines.append(drive)  # the drive's SMART figures (AIM-28)
     lines.append("More: python3 -m agent_io_monitor report")
     return "\n".join(lines)
 
 
-def format_daily(a: Alert, day: str, top: list[tuple[str, int]], limit: float = 50e9) -> str:
+def format_daily(a: Alert, day: str, top: list[tuple[str, int]], limit: float = 50e9,
+                 drive: str | None = None) -> str:
     lines = [f"⚠ agent-io-monitor: agents wrote {human(a.bytes)} to disk on {day} "
              f"(limit {human(limit)}/day)."]
     lines += [f"- {agent}: {human(b)}" for agent, b in top[:5]]
+    if drive:
+        lines.append(drive)  # the drive's SMART figures (AIM-28)
     return "\n".join(lines)
 
 

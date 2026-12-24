@@ -455,7 +455,7 @@ class SenderTest(unittest.TestCase):
 
 
 class MacDoctorTest(unittest.TestCase):
-    CHECKS = ["write counters", "state folder", "sender", "config files", "service", "agents"]
+    CHECKS = ["write counters", "state folder", "sender", "config files", "service", "agents", "drive"]
 
     def rows(self, launchctl, counters=(True, "readable")):
         tmp = temp_dir(self)
@@ -469,9 +469,11 @@ class MacDoctorTest(unittest.TestCase):
             if isinstance(launchctl, BaseException):
                 raise launchctl
             return subprocess.CompletedProcess(cmd, launchctl[1], launchctl[0], "")
-        rows = cli.doctor(env={"AIM_STATE": str(tmp / "st"), "AIM_SEND": str(sender)}, home=tmp / "h",
-                          which=lambda n: None, run=run, snapshot_fn=lambda: snap(proc(5, 1, comm="codex", agent=True)),
-                          platform="darwin", counters_fn=lambda: counters, uid=501)
+        with mock.patch.object(cli.smart, "doctor_row", return_value=("OK", "drive", "disk0")):  # AIM-28: never read here
+            rows = cli.doctor(env={"AIM_STATE": str(tmp / "st"), "AIM_SEND": str(sender)}, home=tmp / "h",
+                              which=lambda n: None, run=run,
+                              snapshot_fn=lambda: snap(proc(5, 1, comm="codex", agent=True)),
+                              platform="darwin", counters_fn=lambda: counters, uid=501)
         self.assertEqual([r[1] for r in rows], self.CHECKS)
         if calls:
             self.assertEqual(calls, [["launchctl", "print", f"gui/501/{darwin.LAUNCHD_LABEL}"]])
@@ -495,7 +497,8 @@ class MacDoctorTest(unittest.TestCase):
     def test_doctor_lists_with_the_darwin_backend_by_default(self):
         tmp = temp_dir(self)
         with mock.patch.object(darwin, "snapshot", return_value=snap(proc(5, 1, comm="gemini", agent=True))) as mac, \
-                mock.patch.object(procfs, "snapshot", side_effect=AssertionError("Linux listing on macOS")):
+                mock.patch.object(procfs, "snapshot", side_effect=AssertionError("Linux listing on macOS")), \
+                mock.patch.object(cli.smart, "doctor_row", return_value=("OK", "drive", "disk0")):  # never read here
             rows = cli.doctor(env={"AIM_STATE": str(tmp / "st"), "AIM_AGENTS": "gemini"}, home=tmp, which=lambda n: None,
                               run=lambda *a, **k: subprocess.CompletedProcess(a, 113, "", ""), platform="darwin",
                               counters_fn=lambda: (True, "ok"), uid=501)

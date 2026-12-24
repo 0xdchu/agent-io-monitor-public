@@ -50,10 +50,12 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(procfs.match_agent("MainThread", ["/x/bin/opencode"], agents), "opencode")
         self.assertIsNone(procfs.match_agent("node", ["/usr/bin/node", "server.js"], agents))
         self.assertIsNone(procfs.match_agent("bash", ["bash", "-c", "claude -p hi"], agents))
+        self.assertEqual(procfs.match_agent("omlx-server", ["/opt/homebrew/bin/omlx-server"], agents), "omlx-server")
 
     def test_default_agent_list(self):
         self.assertEqual(set(procfs.DEFAULT_AGENTS),
-                         {"claude", "codex", "agy", "antigravity", "gemini", "opencode", "cursor-agent", "hermes"})
+                         {"claude", "codex", "agy", "antigravity", "gemini", "opencode", "cursor-agent", "hermes",
+                          "omlx-server"})  # omlx-server: AIM-28, owner 2026-12-23
 
 
 class SnapshotTest(unittest.TestCase):

@@ -31,6 +31,91 @@ class FakeWorld:
         return (True, None) if self.ok else (False, "exit 1: telegram error")
 
 
+class DriveLineTest(unittest.TestCase):
+    """AIM-28 O4: alerts carry the drive line, read at most once an hour."""
+
+    def setUp(self):
+        self.dir = temp_dir(self)
+        self.w = FakeWorld()
+        self.reads = 0
+        self.line = "Drive (SMART): 3.8 TB written so far, 0% of its rated life used, spare 100%."
+
+    def monitor(self, drive_fn):
+        return Monitor(Store(self.dir), snapshot_fn=self.w.snapshot, disk_fn=self.w.disk_bytes, send_fn=self.w.send,
+                       files_fn=lambda pid: [], limits={"repeat_s": 600}, drive_fn=drive_fn)
+
+    def drive(self):
+        self.reads += 1
+        return self.line
+
+    def run_minutes(self, m, n, start=1_765_800_000):
+        for i in range(n + 1):
+            self.w.write += 40 * MB if i else 0
+            m.step(start + i * 60)
+
+    def test_each_alert_carries_the_line_and_smart_is_read_once_an_hour(self):
+        m = self.monitor(self.drive)
+        self.run_minutes(m, 50)  # rate alerts at about minutes 15, 25, 35 and 45
+        self.assertGreaterEqual(len(self.w.sent), 3)
+        for text in self.w.sent:
+            self.assertIn(self.line, text)
+        self.assertEqual(self.reads, 1)
+        self.run_minutes(m, 70, start=1_765_800_000 + 51 * 60)  # past an hour from the first read
+        self.assertEqual(self.reads, 2)
+
+    def test_the_cache_follows_the_steady_clock_and_rereads_when_it_goes_back(self):
+        # at the cache's own seam: through step() a clock that goes back also resets the rate window, so no alert
+        # would ask for the line
+        m = self.monitor(self.drive)
+        for mono, reads in ((1000.0, 1), (1000.0 + 3599, 1), (999.0, 2), (999.0 + 3600, 3)):
+            self.assertEqual(m._drive_line(mono), self.line)
+            self.assertEqual(self.reads, reads, mono)
+
+    def test_a_raising_or_empty_reader_is_also_read_once_an_hour(self):
+        calls = []
+
+        def boom():
+            calls.append(1)
+            raise RuntimeError("bug")
+
+        def empty():  # smartctl missing, or sudo refused
+            calls.append(1)
+            return None
+        for fn in (boom, empty):
+            with self.subTest(fn=fn.__name__):
+                calls.clear()
+                self.w, self.dir = FakeWorld(), temp_dir(self)  # earlier alerts would hold back repeats
+                m = self.monitor(fn)
+                self.run_minutes(m, 50)  # several alerts, each without the line
+                self.assertGreaterEqual(len(self.w.sent), 3)
+                self.assertEqual(len(calls), 1)
+                self.run_minutes(m, 70, start=1_765_800_000 + 51 * 60)  # past an hour from the first read
+                self.assertEqual(len(calls), 2)
+
+    def test_a_failing_reader_leaves_the_line_out_and_still_sends(self):
+        def boom():
+            raise RuntimeError("bug")
+        m = self.monitor(boom)
+        self.run_minutes(m, 16)
+        self.assertEqual(len(self.w.sent), 1)
+        self.assertNotIn("Drive (SMART)", self.w.sent[0])
+
+    def test_no_reader_no_line(self):
+        m = self.monitor(None)
+        self.run_minutes(m, 16)
+        self.assertEqual(len(self.w.sent), 1)
+        self.assertNotIn("Drive (SMART)", self.w.sent[0])
+
+    def test_the_daily_alert_carries_the_line(self):
+        m = Monitor(Store(self.dir), snapshot_fn=self.w.snapshot, disk_fn=self.w.disk_bytes, send_fn=self.w.send,
+                    files_fn=lambda pid: [], limits={"daily_limit": 100 * MB, "threshold_bph": 1e15},
+                    drive_fn=self.drive)
+        self.run_minutes(m, 4)
+        self.assertEqual(len(self.w.sent), 1)
+        self.assertIn("agents wrote", self.w.sent[0])
+        self.assertEqual(self.w.sent[0].splitlines()[-1], self.line)
+
+
 class MonitorTest(unittest.TestCase):
     def setUp(self):
         self.dir = temp_dir(self)

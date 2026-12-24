@@ -11,7 +11,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_AGENTS = ("claude", "codex", "agy", "antigravity", "gemini", "opencode", "cursor-agent", "hermes")
+DEFAULT_AGENTS = ("claude", "codex", "agy", "antigravity", "gemini", "opencode", "cursor-agent", "hermes",
+                  "omlx-server")  # omlx-server: an MLX LLM server with an SSD prompt cache (AIM-28, owner 2026-12-23)
 INTERPRETERS = ("node", "bun", "deno", "python", "python3")
 SKIP_DISKS = ("loop", "ram", "zram", "dm-", "md", "sr", "fd")
 

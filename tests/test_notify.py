@@ -34,6 +34,28 @@ class FormatTest(unittest.TestCase):
             self.assertIn(part, text)
 
 
+class DriveLineTest(unittest.TestCase):
+    """AIM-28 O4: the rate and daily alerts end with the drive's SMART line when there is one."""
+    LINE = "Drive (SMART): 3.8 TB written so far, 0% of its rated life used, spare 100%."
+
+    def test_rate_alert_carries_the_line_before_the_report_hint(self):
+        a = Alert(rule="rate", key=("agy", 1, 1), bytes=600 * MB, rate_bph=2.4e9, self_bytes=1, children_bytes=0)
+        lines = notify.format_rate(a, cwd="/w", files=[], env={}, drive=self.LINE).splitlines()
+        self.assertEqual(lines[-2:], [self.LINE, "More: python3 -m agent_io_monitor report"])
+
+    def test_daily_alert_ends_with_the_line(self):
+        a = Alert(rule="daily", key=None, bytes=51_000 * MB, rate_bph=0, self_bytes=0, children_bytes=0)
+        text = notify.format_daily(a, day="2026-12-15", top=[("omlx-server", 51_000 * MB)], drive=self.LINE)
+        self.assertEqual(text.splitlines()[-1], self.LINE)
+
+    def test_no_line_leaves_the_text_as_it_was(self):
+        a = Alert(rule="rate", key=("agy", 1, 1), bytes=600 * MB, rate_bph=2.4e9, self_bytes=1, children_bytes=0)
+        self.assertEqual(notify.format_rate(a, cwd="/w", files=[], env={}, drive=None),
+                         notify.format_rate(a, cwd="/w", files=[], env={}))
+        d = Alert(rule="daily", key=None, bytes=1, rate_bph=0, self_bytes=0, children_bytes=0)
+        self.assertEqual(notify.format_daily(d, day="x", top=[], drive=None), notify.format_daily(d, day="x", top=[]))
+
+
 class SendTest(unittest.TestCase):
     def test_send_passes_text_on_stdin(self):
         seen = {}

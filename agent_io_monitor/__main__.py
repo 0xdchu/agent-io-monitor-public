@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from agent_io_monitor import darwin, notify, procfs
+from agent_io_monitor import darwin, notify, procfs, smart
 from agent_io_monitor.attribution import Tracker
 from agent_io_monitor.notify import human
 from agent_io_monitor.rules import DAILY_LIMIT, THRESHOLD_BPH, local_day
@@ -64,10 +64,11 @@ def cmd_run(args) -> int:
     if on_mac():
         m = Monitor(Store(state_dir()), snapshot_fn=snapshot, disk_fn=darwin.disk_written_bytes,
                     files_fn=darwin.writable_files, rank_fn=darwin.rank_files, boot_fn=darwin.boot_id,
-                    last_pid_fn=darwin.last_pid, recheck_fn=darwin.still_holds, ticks_fn=darwin.now_ticks)
+                    last_pid_fn=darwin.last_pid, recheck_fn=darwin.still_holds, ticks_fn=darwin.now_ticks,
+                    drive_fn=smart.alert_line)
     else:
         m = Monitor(Store(state_dir()), snapshot_fn=snapshot, last_pid_fn=procfs.last_pid,
-                    recheck_fn=procfs.still_holds, ticks_fn=procfs.boot_ticks)
+                    recheck_fn=procfs.still_holds, ticks_fn=procfs.boot_ticks, drive_fn=smart.alert_line)
     log(f"started; agents {','.join(agents())}; state {state_dir()}")
     try:
         with open("/proc/sys/kernel/randomize_va_space") as f:
@@ -139,12 +140,16 @@ def cmd_report(args) -> int:
         print(f"  {agent:<14}{human(b):>10}")
     share = f"{100 * total / rep['disk']:.1f}%" if rep["disk"] else "n/a"
     print(f"  {'all agents':<14}{human(total):>10}  of {human(rep['disk'])} written to disk ({share})")
+    print(f"  {smart.report_line()}")
     return 0
 
 
 def cmd_test_alert(args) -> int:
     text = (f"✅ agent-io-monitor is running: it alerts when an agent writes ≥ {THRESHOLD_BPH / 1e9:g} GB/h to disk "
             f"for 15 minutes, or when agents write ≥ {DAILY_LIMIT / 1e9:g} GB in one day.")
+    drive = smart.alert_line()
+    if drive:
+        text += "\n" + drive
     ok, err = notify.send(text)
     row = {"t": int(time.time()), "rule": "test", "agent": None, "pid": None, "rate_gbh": 0, "bytes": 0,
            "sent": ok, "error": err}
@@ -165,8 +170,9 @@ def shown(text):
 
 def doctor(*, proc_root="/proc", env=None, home=None, which=shutil.which, run=subprocess.run,
            snapshot_fn=None, platform=None, counters_fn=None, uid=None) -> list[tuple[str, str, str]]:
-    """One (level, check, detail) row per setup check; level is OK, WARN or FAIL. Sends nothing, never runs the
-    sender, writes only a probe file (removed) in the state folder, and puts no pid, cwd or command line in a row.
+    """One (level, check, detail) row per setup check; level is OK, WARN or FAIL. Sends no message (on Linux a refused
+    sudo for the drive row may mail root), never runs the sender, writes only a probe file (removed) in the state
+    folder, and puts no pid, cwd or command line in a row.
     platform: sys.platform by default; on macOS the counters, service and agents rows use the darwin backend and
     launchd, and there is no ASLR row (an exec keeps the counter there)."""
     env = os.environ if env is None else env
@@ -192,6 +198,7 @@ def doctor(*, proc_root="/proc", env=None, home=None, which=shutil.which, run=su
         rows.append(("OK", "agents", ", ".join(f"{a} ×{n}" for a, n in sorted(counts.items())) or "none running"))
     except Exception as e:
         rows.append(("WARN", "agents", f"cannot list processes ({type(e).__name__})"))
+    rows.append(smart.doctor_row(env=env, home=home, platform=platform))  # never FAIL (AIM-28)
     return [(level, name, shown(detail)) for level, name, detail in rows]  # each row one printable line
 
 
@@ -333,8 +340,9 @@ def main(argv=None) -> int:
     rp = sub.add_parser("report", help="per-agent totals for one day")
     rp.add_argument("day", nargs="?", default=local_day(time.time()), help="YYYY-MM-DD, today by default")
     sub.add_parser("test-alert", help="send one test message through the sender (see doctor for which one)")
-    sub.add_parser("doctor", help="check the setup: counters, ASLR (Linux), state folder, sender, config files, service, agents; "
-                                  "sends nothing")
+    sub.add_parser("doctor", help="check the setup: counters, ASLR (Linux), state folder, sender, config files, service, agents, "
+                                  "drive (SMART); "
+                                  "sends no message")
     args = p.parse_args(argv)
     if args.cmd == "report":
         try:

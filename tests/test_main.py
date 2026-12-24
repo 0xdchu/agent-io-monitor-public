@@ -334,7 +334,7 @@ def make_0644(path: bytes) -> bool:
 
 class DoctorTest(unittest.TestCase):
     """Intent O4: one row per check (OK, WARN or FAIL), exit 1 only when a check failed."""
-    CHECKS = ["write counters", "ASLR", "state folder", "sender", "config files", "service", "agents"]
+    CHECKS = ["write counters", "ASLR", "state folder", "sender", "config files", "service", "agents", "drive"]
 
     def setUp(self):
         import subprocess
@@ -343,6 +343,9 @@ class DoctorTest(unittest.TestCase):
         linux = mock.patch.object(cli.sys, "platform", "linux")  # these rows are the Linux ones; macOS: MacDoctorTest
         linux.start()
         self.addCleanup(linux.stop)
+        drive = mock.patch.object(cli.smart, "doctor_row", return_value=("OK", "drive", "disk0: 3.8 TB written"))
+        self.drive_row = drive.start()  # AIM-28: the real drive is never read in these tests
+        self.addCleanup(drive.stop)
         self.subprocess = subprocess
         self.tmp = temp_dir(self)
         self.proc_root = self.tmp / "proc"
@@ -610,7 +613,8 @@ class DoctorTest(unittest.TestCase):
             shown = "a\\x85\\u2028b.env"
         env = {"HOME": str(home), "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
                "PYTHONIOENCODING": "utf-8:strict", "AIM_SEND": "/bin/true",
-               "AIM_STATE": str(temp_dir(self)), "PYTHONPATH": str(Path(__file__).resolve().parent.parent)}
+               "AIM_STATE": str(temp_dir(self)), "PYTHONPATH": str(Path(__file__).resolve().parent.parent),
+               "AIM_SMART_DEVICE": "-"}  # AIM-28: refused before anything runs, so no test reads the real drive
         p = subprocess.run([sys.executable, "-m", "agent_io_monitor", "doctor"], capture_output=True, text=True,
                            env=env, timeout=60)
         self.assertNotIn("Traceback", p.stderr)
@@ -624,6 +628,7 @@ class DoctorTest(unittest.TestCase):
         out = subprocess.run([sys.executable, "-m", "agent_io_monitor", "--help"], capture_output=True, text=True,
                              timeout=30).stdout
         self.assertIn("config files", " ".join(out.split()))
+        self.assertIn("drive (SMART)", " ".join(out.split()))
 
     def test_doctor_lists_processes_with_the_agent_names_of_the_given_environment(self):
         """AIM-20 O8: through doctor itself, with no snapshot_fn, on a fake /proc."""
@@ -661,9 +666,95 @@ class DoctorTest(unittest.TestCase):
         r = self.rows()
         self.assertEqual({k: v[0] for k, v in r.items()},
                          {"write counters": "FAIL", "ASLR": "WARN", "state folder": "FAIL", "sender": "FAIL",
-                          "config files": "OK", "service": "WARN", "agents": "WARN"})
+                          "config files": "OK", "service": "WARN", "agents": "WARN", "drive": "OK"})
         for check, (level, detail) in r.items():
             self.assertTrue(detail.strip(), check)
+
+
+class DriveTest(unittest.TestCase):
+    """AIM-28 O4 to O6: the drive line in test-alert and report, the drive row in doctor, the reader in the service."""
+    LINE = "Drive (SMART): 3.8 TB written so far, 0% of its rated life used, spare 100%."
+
+    def test_doctor_ends_with_the_drive_row_and_a_warn_keeps_exit_0(self):
+        import contextlib
+        import io
+        from unittest import mock
+        warn = ("WARN", "drive", "smartctl not found: install smartmontools")
+        with mock.patch.object(cli.smart, "doctor_row", return_value=warn) as row, \
+                mock.patch.object(cli, "_common_rows", return_value=[("OK", "sender", "x")]), \
+                mock.patch.object(cli, "_systemd_row", return_value=("OK", "service", "active")), \
+                mock.patch.object(cli, "_linux_counter_rows", return_value=[("OK", "write counters", "ok")]):
+            rows = cli.doctor(env={"AIM_X": "1"}, home="/h", platform="linux", snapshot_fn=lambda: {})
+            out = io.StringIO()
+            with mock.patch.object(cli, "doctor", return_value=rows), contextlib.redirect_stdout(out):
+                rc = cli.main(["doctor"])
+        self.assertEqual(rows[-1], warn)
+        self.assertEqual(row.call_args.kwargs["env"], {"AIM_X": "1"})
+        self.assertEqual(row.call_args.kwargs["home"], "/h")
+        self.assertEqual(row.call_args.kwargs["platform"], "linux")
+        self.assertEqual(rc, 0)
+        self.assertIn("WARN drive: smartctl not found", out.getvalue())
+
+    def test_test_alert_carries_the_drive_line(self):
+        import contextlib
+        import io
+        import os
+        from unittest import mock
+        for line in (self.LINE, None):
+            with self.subTest(line=line), mock.patch.dict(os.environ, {"AIM_STATE": str(temp_dir(self))}), \
+                    mock.patch.object(cli.smart, "alert_line", return_value=line), \
+                    mock.patch.object(cli.notify, "send", return_value=(True, None)) as send, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(cli.main(["test-alert"]), 0)
+                text = send.call_args.args[0]
+                self.assertTrue(text.startswith("✅ agent-io-monitor is running"))
+                if line:
+                    self.assertEqual(text.splitlines()[-1], line)
+                else:
+                    self.assertNotIn("Drive", text)
+
+    def test_report_ends_with_the_drive_now(self):
+        import contextlib
+        import io
+        from unittest import mock
+        rep = {"day": "2026-12-23", "samples": 2, "first": 0, "last": 3600, "agents": {"omlx-server": 5_000_000},
+               "disk": 10_000_000}
+        out = io.StringIO()
+        with mock.patch.object(cli, "Store") as store, mock.patch.object(cli, "state_dir", return_value="/s"), \
+                mock.patch.object(cli.smart, "report_line", return_value="drive now: 3.8 TB written so far"), \
+                contextlib.redirect_stdout(out):
+            store.return_value.report.return_value = rep
+            self.assertEqual(cli.main(["report", "2026-12-23"]), 0)
+        lines = out.getvalue().splitlines()
+        self.assertIn("omlx-server", lines[1])
+        self.assertEqual(lines[-1], "  drive now: 3.8 TB written so far")
+
+    def test_report_without_data_is_unchanged(self):
+        import contextlib
+        import io
+        from unittest import mock
+        out = io.StringIO()
+        with mock.patch.object(cli, "Store") as store, mock.patch.object(cli, "state_dir", return_value="/s"), \
+                mock.patch.object(cli.smart, "report_line") as line, contextlib.redirect_stdout(out):
+            store.return_value.report.return_value = None
+            self.assertEqual(cli.main(["report", "2026-12-23"]), 1)
+        self.assertEqual(out.getvalue(), "no data for 2026-12-23\n")
+        line.assert_not_called()
+
+    def test_the_service_gets_the_reader_on_both_systems(self):
+        import os
+        import signal
+        from argparse import Namespace
+        from unittest import mock
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        self.addCleanup(signal.signal, signal.SIGINT, signal.getsignal(signal.SIGINT))
+        self.addCleanup(setattr, cli, "_stopping", cli._stopping)
+        for mac in (False, True):
+            with self.subTest(mac=mac), mock.patch.dict(os.environ, {"AIM_STATE": str(temp_dir(self))}), \
+                    mock.patch.object(cli, "Monitor") as monitor, mock.patch.object(cli, "run_loop"), \
+                    mock.patch.object(cli, "log"), mock.patch.object(cli, "on_mac", return_value=mac):
+                cli.cmd_run(Namespace(interval=60))
+                self.assertIs(monitor.call_args.kwargs["drive_fn"], cli.smart.alert_line)
 
 
 class DoctorCommandTest(unittest.TestCase):
@@ -760,7 +851,8 @@ class DoctorAim21Test(unittest.TestCase):
         (site / "sitecustomize.py").write_text(
             "import pwd\n\ndef _none(uid):\n    raise KeyError(uid)\n\npwd.getpwuid = _none\n")
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8",
-               "PYTHONPATH": f"{site}:{Path(__file__).resolve().parent.parent}"}
+               "PYTHONPATH": f"{site}:{Path(__file__).resolve().parent.parent}",
+               "AIM_SMART_DEVICE": "-"}  # AIM-28: refused before anything runs, so no test reads the real drive
         probe = subprocess.run([sys.executable, "-c", "import pathlib; pathlib.Path.home()"], capture_output=True,
                                text=True, env=env, timeout=30)
         self.assertRegex(probe.stderr.strip().splitlines()[-1], r"^(RuntimeError|KeyError)\b")  # no home folder
